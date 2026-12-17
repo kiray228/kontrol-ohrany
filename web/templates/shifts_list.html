@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge, selfie, pager %}
+{% from "_filters.html" import filter_bar %}
+{% block title %}Смены{% endblock %}
+{% block heading %}Журнал смен{% endblock %}
+{% block sub %}{{ filters.date_from|date }} — {{ filters.date_to|date }}{% endblock %}
+{% block content %}
+{{ filter_bar("/shifts", filters, objects, guards) }}
+
+<div class="chips">
+  <span class="chip">Смен: <b>{{ summary.shifts or 0 }}</b></span>
+  <span class="chip">Отработано: <b>{{ ((summary.minutes or 0) / 60)|round|int }} ч</b></span>
+  <span class="chip" title="Подтверждённые геолокацией — только они засчитываются в обход">Отметок точек: <b>{{ summary.scans or 0 }}</b></span>
+  {% if summary.scans_unverified %}<span class="chip chip-warn" title="Нет геолокации или далеко от точки — в обход не засчитаны">Без подтверждения: <b>{{ summary.scans_unverified }}</b></span>{% endif %}
+  <span class="chip {{ 'chip-bad' if summary.awake_missed }}">Пропущено проверок: <b>{{ summary.awake_missed or 0 }}</b></span>
+  <span class="chip {{ 'chip-warn' if summary.far }}">Заступлений далеко: <b>{{ summary.far or 0 }}</b></span>
+</div>
+
+<section class="card card-flush">
+  {% if items %}
+  <div class="table-wrap">
+  <table class="table table-shifts">
+    <thead>
+      <tr>
+        <th>Селфи</th><th>Охранник</th><th>Объект</th><th>Смена</th><th>Длительность</th>
+        <th title="Расстояние до объекта при заступлении">Заступил</th>
+        <th title="Отметки, подтверждённые геолокацией; без подтверждения — отдельно">Отметки</th>
+        <th title="Проверки бодрствования: пройдено / пропущено">Проверки</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for s in items %}
+      <tr>
+        <td class="cell-selfie">{{ selfie(s.start_selfie, "sm") }}</td>
+        <td data-label="Охранник"><a href="/guards/{{ s.guard_id }}" class="strong">{{ s.guard_name|wb }}</a></td>
+        <td data-label="Объект"><a href="/objects/{{ s.object_id }}">{{ s.object_name|wb }}</a></td>
+        <td data-label="Смена">
+          {{ s.started_at|dt }}
+          <div class="muted small">{% if s.ended_at %}до {{ s.ended_at|dt if s.ended_at[:10] != s.started_at[:10] else s.ended_at|time }}{% else %}<span class="status status-green"><span class="dot dot-green"></span>идёт сейчас</span>{% endif %}</div>
+        </td>
+        <td data-label="Длительность">{{ duration(s.started_at, s.ended_at) }}</td>
+        <td data-label="Заступил">
+          {% if s.start_distance_m is none %}<span class="muted">нет геоданных</span>
+          {% elif s.start_distance_m > s.radius_m %}<span class="text-bad strong" title="Допустимо {{ s.radius_m }} м">{{ s.start_distance_m|dist }}</span>
+          {% else %}<span class="text-ok">{{ s.start_distance_m|dist }}</span>{% endif %}
+        </td>
+        <td data-label="Отметки">
+          {{ s.scans_ok }}{% if s.scans_ok != s.scans %} <span class="small text-warn" title="Нет геолокации или далеко от точки — в обход не засчитаны">+{{ s.scans - s.scans_ok }} без подтв.</span>{% endif %}
+          {% if s.incidents %}<div class="small text-bad">происшествий: {{ s.incidents }}</div>{% endif %}
+        </td>
+        <td data-label="Проверки">
+          {% if s.awake_ok or s.awake_missed %}
+          <span class="text-ok" title="Ответил">{{ s.awake_ok }} ✓</span>
+          {% if s.awake_missed %}<span class="text-bad strong" title="Не ответил"> · {{ s.awake_missed }} ✗</span>{% endif %}
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td class="cell-actions"><a class="btn btn-ghost btn-sm" href="/shifts/{{ s.id }}">Открыть</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ pager(page, pages, base_qs, "/shifts") }}
+  {% else %}
+  <div class="empty">За выбранный период смен нет.</div>
+  {% endif %}
+</section>
+{% endblock %}

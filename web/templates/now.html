@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Сейчас{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+{% endblock %}
+{% block heading %}Сейчас{% endblock %}
+{% block sub %}Обновлено в <span id="updated-at">{{ snap.generated_at[11:19] }}</span> · автообновление каждые 25 секунд{% endblock %}
+{% block actions %}
+<button type="button" class="btn btn-ghost" id="refresh-now">{{ icon("refresh") }}<span>Обновить</span></button>
+{% endblock %}
+{% block content %}
+<section id="kpi" aria-live="polite">{% include "_now_kpi.html" %}</section>
+
+<div class="now-grid">
+  <section class="card card-flush">
+    <div class="card-head">
+      <h2>Карта объектов</h2>
+      <div class="legend">
+        <span><i class="dot dot-green"></i>в норме</span>
+        <span><i class="dot dot-yellow"></i>обход просрочен</span>
+        <span><i class="dot dot-red"></i>тревога</span>
+        <span><i class="dot dot-grey"></i>нет охраны</span>
+      </div>
+    </div>
+    <div id="now-map" class="map map-now" role="region" aria-label="Карта объектов"></div>
+    <div class="map-fallback muted" id="map-fallback" hidden>Карта не загрузилась (нет доступа к интернету). Статусы объектов — в таблице ниже.</div>
+  </section>
+
+  <section class="card card-flush alerts-card" id="alerts">
+    <div class="card-head">
+      <h2>Тревоги <span class="count-pill" id="alerts-unseen" title="Непросмотренные важные тревоги"{% if not feed.unseen_important %} hidden{% endif %}>{{ feed.unseen_important }}</span></h2>
+      <div class="feed-tools">
+        <div class="seg seg-sm" role="group" aria-label="Какие события показывать">
+          <a href="#alerts" data-feed="all" class="on">Все</a>
+          <a href="#alerts" data-feed="important">Важные</a>
+        </div>
+        <form method="post" action="/alerts/seen-all" data-js="seen-all">
+          <input type="hidden" name="max_id" value="{{ feed_max_id }}">
+          <input type="hidden" name="important" value="0">
+          <button type="submit" class="btn btn-ghost btn-sm" title="Отметить все тревоги просмотренными">{{ icon("check") }}<span>Отметить все</span></button>
+        </form>
+      </div>
+    </div>
+    <div class="alerts-feed" id="alerts-feed">{% include "_alerts.html" %}</div>
+  </section>
+</div>
+
+<section class="card card-flush">
+  <div class="card-head">
+    <h2>Открытые смены</h2>
+    <a class="link-more" href="/shifts">Журнал смен {{ icon("arrow") }}</a>
+  </div>
+  <div id="now-shifts">{% include "_now_shifts.html" %}</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>window.NOW_DATA = {{ {"objects": snap.objects, "center": map_center}|tojson }};</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/static/now.js?v=19"></script>
+{% endblock %}

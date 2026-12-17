@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge, field_error %}
+{% block title %}{{ obj.name or "Новый объект" }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+{% endblock %}
+{% block back %}<a class="back-link" href="/objects">{{ icon("back") }} Объекты</a>{% endblock %}
+{% block heading %}{{ obj.name if obj.id else "Новый объект" }}{% endblock %}
+{% block sub %}{% if obj.id %}{{ obj.address or "" }}{% if not obj.active %} · {{ badge("не охраняется", "off") }}{% endif %}{% else %}Заполните карточку, затем добавьте точки обхода{% endif %}{% endblock %}
+{% block actions %}
+{% if obj.id and checkpoints|selectattr("active")|list %}
+<a class="btn btn-ghost" href="/objects/{{ obj.id }}/qr">{{ icon("print") }}<span>Печать QR</span></a>
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="split">
+  <div class="split-main">
+    <section class="card">
+      <h2 class="card-title">Карточка объекта</h2>
+      <form method="post" action="{{ '/objects/%d' % obj.id if obj.id else '/objects/new' }}" class="form-grid" id="object-form" novalidate>
+        <label class="field span-2">
+          <span>Название *</span>
+          <input name="name" value="{{ obj.name or '' }}" required maxlength="200" placeholder="Например: ТРЦ «Гранд Плаза»">
+          {{ field_error(errors, "name") }}
+        </label>
+        <label class="field span-2">
+          <span>Адрес</span>
+          <input name="address" value="{{ obj.address or '' }}" maxlength="300" placeholder="Город, улица, дом">
+        </label>
+        <label class="field">
+          <span>Клиент</span>
+          <input name="client_name" value="{{ obj.client_name or '' }}" maxlength="200" placeholder="Организация">
+        </label>
+        <label class="field">
+          <span>Контакт клиента</span>
+          <input name="client_contact" value="{{ obj.client_contact or '' }}" maxlength="300" placeholder="ФИО, телефон, e-mail">
+        </label>
+        <label class="field">
+          <span>Широта</span>
+          <input name="lat" id="obj-lat" value="{{ obj.lat if obj.lat is not none else '' }}" inputmode="decimal" placeholder="43.238000">
+          {{ field_error(errors, "lat") }}
+        </label>
+        <label class="field">
+          <span>Долгота</span>
+          <input name="lon" id="obj-lon" value="{{ obj.lon if obj.lon is not none else '' }}" inputmode="decimal" placeholder="76.945000">
+          {{ field_error(errors, "lon") }}
+        </label>
+        <div class="field-hint span-2">
+          <button type="button" class="btn btn-ghost btn-sm" data-pick="obj" data-label="объекта">{{ icon("pin") }}<span>Указать на карте</span></button>
+          <span class="muted small">Кликните по карте — координаты объекта заполнятся сами.</span>
+        </div>
+        <label class="field">
+          <span>Радиус заступления, м</span>
+          <input name="radius_m" id="obj-radius" type="number" min="10" max="10000" step="10" value="{{ obj.radius_m }}">
+          <small class="muted">Дальше — заступление «далеко от объекта»</small>
+          {{ field_error(errors, "radius_m") }}
+        </label>
+        <label class="field">
+          <span>Обход не реже, чем раз в (мин)</span>
+          <input name="round_interval_min" type="number" min="10" max="1440" step="5" value="{{ obj.round_interval_min }}">
+          <small class="muted">Иначе — тревога «Пропущен обход»</small>
+          {{ field_error(errors, "round_interval_min") }}
+        </label>
+        <label class="check span-2">
+          <input type="checkbox" name="active" value="1" {{ "checked" if obj.active }}>
+          <span>Объект под охраной (договор действует)</span>
+        </label>
+        <div class="form-actions span-2">
+          <button type="submit" class="btn btn-primary">{{ "Сохранить" if obj.id else "Создать объект" }}</button>
+          <a class="btn btn-ghost" href="/objects">Отмена</a>
+        </div>
+      </form>
+    </section>
+
+    {% if obj.id %}
+    <section class="card card-flush" id="checkpoints">
+      <div class="card-head">
+        <h2>Точки обхода <span class="muted">· {{ checkpoints|selectattr("active")|list|length }}</span></h2>
+        {% if checkpoints|selectattr("active")|list %}<a class="btn btn-ghost btn-sm" href="/objects/{{ obj.id }}/qr">{{ icon("qr") }}<span>Печать QR</span></a>{% endif %}
+      </div>
+      {% if not settings.bot_username %}
+      <div class="flash flash-warn flash-inset">Имя бота не задано (<code>BOT_USERNAME</code> в <code>.env</code>): ссылки в QR-кодах пока не откроют бота.</div>
+      {% endif %}
+      {% if checkpoints %}
+      <div class="table-wrap">
+      <table class="table table-cp">
+        <thead><tr><th>№</th><th>Точка</th><th>Координаты (широта, долгота)</th><th></th></tr></thead>
+        <tbody>
+        {% set ns = namespace(n=0) %}
+        {% for c in checkpoints %}
+          {% if c.active %}{% set ns.n = ns.n + 1 %}{% endif %}
+          <tr id="cp-{{ c.id }}" class="{{ 'row-inactive' if not c.active }}">
+            <td class="cell-order" data-label="Порядок">
+              {% if c.active %}
+              <span class="order-n">{{ ns.n }}</span>
+              <span class="order-btns">
+                <form method="post" action="/objects/{{ obj.id }}/checkpoints/{{ c.id }}/move"><input type="hidden" name="dir" value="up"><button class="icon-btn" title="Выше" {{ "disabled" if loop.first }}>{{ icon("up") }}</button></form>
+                <form method="post" action="/objects/{{ obj.id }}/checkpoints/{{ c.id }}/move"><input type="hidden" name="dir" value="down"><button class="icon-btn" title="Ниже">{{ icon("down") }}</button></form>
+              </span>
+              {% else %}{{ badge("выкл.", "off") }}{% endif %}
+            </td>
+            <td data-label="Точка" class="cell-cp-name">
+              <form method="post" action="/objects/{{ obj.id }}/checkpoints/{{ c.id }}" id="cpf-{{ c.id }}"></form>
+              <input form="cpf-{{ c.id }}" name="name" value="{{ c.name }}" maxlength="120" required aria-label="Название точки">
+              <div class="muted small">
+                {% if c.last_scan_at %}отмечена {{ c.last_scan_at|short }} · всего {{ c.scans }}{% else %}ещё не отмечалась{% endif %}
+                {% if c.scans_unverified %}· <span class="text-warn" title="Нет геолокации или далеко от точки — в обход не засчитаны">без подтв.: {{ c.scans_unverified }}</span>{% endif %}
+                · <span class="mono">{{ c.code }}</span>
+              </div>
+            </td>
+            <td data-label="Координаты" class="cell-coords">
+              <input form="cpf-{{ c.id }}" name="lat" id="cp{{ c.id }}-lat" value="{{ c.lat if c.lat is not none else '' }}" inputmode="decimal" class="input-coord" aria-label="Широта" placeholder="широта">
+              <input form="cpf-{{ c.id }}" name="lon" id="cp{{ c.id }}-lon" value="{{ c.lon if c.lon is not none else '' }}" inputmode="decimal" class="input-coord" aria-label="Долгота" placeholder="долгота">
+            </td>
+            <td class="cell-actions">
+              <button type="button" class="icon-btn" data-pick="cp{{ c.id }}" data-label="точки «{{ c.name }}»" title="Указать на карте">{{ icon("pin") }}</button>
+              <button form="cpf-{{ c.id }}" type="submit" class="icon-btn icon-save" title="Сохранить точку" aria-label="Сохранить точку">{{ icon("check") }}</button>
+              {% if c.active %}<a class="icon-btn" href="/objects/{{ obj.id }}/qr?cp={{ c.id }}&layout=1" title="QR этой точки">{{ icon("qr") }}</a>{% endif %}
+              <details class="menu">
+                <summary class="icon-btn" title="Ещё">⋯</summary>
+                <div class="menu-body">
+                  <form method="post" action="/objects/{{ obj.id }}/checkpoints/{{ c.id }}/toggle">
+                    <button type="submit">{{ "Выключить точку" if c.active else "Включить точку" }}</button>
+                  </form>
+                  <form method="post" action="/objects/{{ obj.id }}/checkpoints/{{ c.id }}/recode" data-confirm="Старый QR-код этой точки перестанет работать. Создать новый код?">
+                    <button type="submit">Новый код (старый QR перестанет работать)</button>
+                  </form>
+                </div>
+              </details>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <div class="empty">Точек обхода пока нет. Добавьте первую: вход, периметр, склад…</div>
+      {% endif %}
+      <form method="post" action="/objects/{{ obj.id }}/checkpoints" class="add-cp">
+        <h3>Новая точка</h3>
+        <div class="add-cp-row">
+          <label class="field"><span>Название *</span><input name="name" required maxlength="120" placeholder="Например: Северные ворота"></label>
+          <label class="field"><span>Широта</span><input name="lat" id="new-lat" inputmode="decimal" class="input-coord"></label>
+          <label class="field"><span>Долгота</span><input name="lon" id="new-lon" inputmode="decimal" class="input-coord"></label>
+          <div class="add-cp-btns">
+            <button type="button" class="icon-btn" data-pick="new" data-label="новой точки" title="Указать на карте">{{ icon("pin") }}</button>
+            <button type="submit" class="btn btn-primary">{{ icon("plus") }}<span>Добавить</span></button>
+          </div>
+        </div>
+        <p class="muted small">Координаты точки нужны, чтобы проверять, что охранник отметил её на месте (ближе {{ settings.checkpoint_radius_m }} м).</p>
+      </form>
+    </section>
+
+    <div class="two-col">
+      <section class="card card-flush">
+        <div class="card-head"><h2>Последние смены</h2><a class="link-more" href="/shifts?object_id={{ obj.id }}">Все {{ icon("arrow") }}</a></div>
+        {% if recent %}
+        <ul class="list">
+          {% for s in recent %}
+          <li><a href="/shifts/{{ s.id }}">{{ s.started_at|dt }}</a> · {{ s.guard_name }}
+            <span class="muted small">{% if s.ended_at %}{{ duration(s.started_at, s.ended_at) }}{% else %}идёт{% endif %} · отметок {{ s.scans }}{% if s.scans_unverified %} <span class="text-warn">+{{ s.scans_unverified }} без подтв.</span>{% endif %}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}<div class="empty">Смен на объекте ещё не было.</div>{% endif %}
+      </section>
+      <section class="card card-flush">
+        <div class="card-head"><h2>Закреплённые охранники</h2></div>
+        {% if guards %}
+        <ul class="list">{% for g in guards %}<li><a href="/guards/{{ g.id }}">{{ g.full_name }}</a></li>{% endfor %}</ul>
+        {% else %}<div class="empty">Нет охранников с этим основным объектом.</div>{% endif %}
+      </section>
+    </div>
+    {% endif %}
+  </div>
+
+  <aside class="split-side">
+    <section class="card card-flush sticky">
+      <div class="card-head">
+        <h2>Карта</h2>
+        <span class="pick-hint" id="pick-hint">Клик по карте задаёт координаты <b>объекта</b></span>
+      </div>
+      <div id="obj-map" class="map map-obj"
+           data-center="{{ [settings.demo_center[0], settings.demo_center[1]]|tojson }}"
+           data-radius-cp="{{ settings.checkpoint_radius_m }}"></div>
+      <div class="map-fallback muted" id="map-fallback" hidden>Карта не загрузилась (нет доступа к интернету). Координаты можно ввести вручную.</div>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>window.OBJ_CPS = {{ checkpoints|tojson }};</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/static/objects.js?v=19"></script>
+{% endblock %}

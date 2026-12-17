@@ -1,0 +1,21 @@
+[Unit]
+Description=Контроль охраны: веб-панель
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@APP_USER@
+Group=@APP_USER@
+WorkingDirectory=@APP_DIR@/app
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONUTF8=1
+ExecStart=@APP_DIR@/venv/bin/python -m web
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

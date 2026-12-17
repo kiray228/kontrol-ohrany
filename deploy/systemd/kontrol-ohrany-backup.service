@@ -1,0 +1,9 @@
+[Unit]
+Description=Контроль охраны: резервная копия базы
+
+[Service]
+Type=oneshot
+User=@APP_USER@
+Group=@APP_USER@
+WorkingDirectory=@APP_DIR@/app
+ExecStart=@APP_DIR@/venv/bin/python -m scripts.backup_db --dir @APP_DIR@/backups --keep 14

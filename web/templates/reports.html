@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge %}
+{% block title %}Отчёты{% endblock %}
+{% block heading %}Отчёты{% endblock %}
+{% block sub %}Отчёт клиенту по объекту и рейтинг охранников{% endblock %}
+{% block content %}
+{% if unavailable %}
+<div class="flash flash-warn">Отчёты пока недоступны: модуль отчётов ещё в разработке. Остальная панель работает.</div>
+{% endif %}
+
+<form method="get" action="/reports" class="filters card" id="report-form">
+  <label class="field field-sm field-grow">
+    <span>Объект</span>
+    <select name="object_id">
+      {% for o in objects %}<option value="{{ o.id }}" {{ "selected" if filters.object_id == o.id }}>{{ o.name }}{{ " (не охраняется)" if not o.active }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="field field-sm"><span>С</span><input type="date" name="date_from" value="{{ filters.date_from }}"></label>
+  <label class="field field-sm"><span>По</span><input type="date" name="date_to" value="{{ filters.date_to }}"></label>
+  <div class="filters-btns">
+    <button type="submit" name="show" value="1" class="btn btn-primary btn-sm">Показать отчёт</button>
+    <button type="submit" formaction="/reports/pdf" class="btn btn-sm" {{ "disabled" if not objects }}>{{ icon("download") }}<span>Скачать PDF</span></button>
+  </div>
+</form>
+
+{% if show %}
+<section class="card card-flush">
+  <div class="card-head">
+    <h2>Отчёт клиенту</h2>
+    <a class="link-more" href="/reports/view?{{ qs }}" target="_blank" rel="noopener">Открыть в новой вкладке {{ icon("arrow") }}</a>
+  </div>
+  <iframe class="report-frame" src="/reports/view?{{ qs }}" title="Отчёт клиенту"></iframe>
+</section>
+{% endif %}
+
+<section class="card card-flush">
+  <div class="card-head">
+    <h2>Рейтинг охранников</h2>
+    <span class="muted small">{{ filters.date_from|date }} — {{ filters.date_to|date }}</span>
+  </div>
+  {% if unavailable %}
+    <div class="empty">Отчёты пока недоступны.</div>
+  {% elif rating_error %}
+    <div class="flash flash-bad flash-inset">Не удалось построить рейтинг: {{ rating_error }}</div>
+  {% elif rating %}
+  <div class="table-wrap">
+  <table class="table table-rating">
+    <thead>
+      <tr><th>#</th><th>Охранник</th><th>Оценка</th>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for r in rating %}
+      {% set score = r.score|float if r.score is number else none %}
+      <tr>
+        <td class="muted">{{ loop.index }}</td>
+        <td data-label="Охранник">{% if r.guard_id %}<a href="/guards/{{ r.guard_id }}" class="strong">{{ r.full_name|wb }}</a>{% else %}{{ r.full_name|wb }}{% endif %}</td>
+        <td data-label="Оценка">
+          {% if score is none %}<span class="muted" title="Нет данных за период">—</span>{% else %}
+          <div class="score score-{{ 'ok' if score >= 80 else ('warn' if score >= 60 else 'bad') }}">
+            <span class="score-bar"><span style="width: {{ [0, [score, 100]|min]|max }}%"></span></span>
+            <b>{{ score|round|int }}</b>
+          </div>{% endif %}
+        </td>
+        {% for key, label in columns %}
+          {% set v = r.get(key) %}
+          <td data-label="{{ label }}">{% if v is none %}—{% elif v is number and v is not integer %}{{ "%.1f"|format(v)|replace(".", ",") }}{% else %}{{ v }}{% endif %}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    <div class="empty">За выбранный период смен не было.</div>
+  {% endif %}
+</section>
+{% endblock %}

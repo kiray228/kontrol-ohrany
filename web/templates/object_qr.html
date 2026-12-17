@@ -1,0 +1,53 @@
+{% from "_macros.html" import icon %}<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR-коды · {{ obj.name }}</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=19">
+<link rel="stylesheet" href="/static/print.css?v=19">
+</head>
+<body class="print-body layout-{{ layout }}">
+<header class="print-toolbar no-print">
+  <a class="back-link" href="/objects/{{ obj.id }}#checkpoints">{{ icon("back") }} {{ obj.name }}</a>
+  <div class="print-toolbar-main">
+    <h1>Печать QR-кодов</h1>
+    <span class="muted">{{ items|length }} {{ plural(items|length, "точка", "точки", "точек") }} · лист A4{% if cp %} · <a href="?layout={{ layout }}">все точки</a>{% endif %}</span>
+  </div>
+  <div class="seg">
+    {% set cp_qs = "&cp=" ~ cp if cp else "" %}
+    <a href="?layout=4{{ cp_qs }}" class="{{ 'on' if layout == '4' }}">4 на листе</a>
+    <a href="?layout=1{{ cp_qs }}" class="{{ 'on' if layout == '1' }}">1 на листе</a>
+  </div>
+  <button type="button" class="btn btn-primary" onclick="window.print()">{{ icon("print") }}<span>Печать</span></button>
+</header>
+{% if bot_missing %}
+<div class="flash flash-bad no-print print-warning">Имя бота не задано (<code>BOT_USERNAME</code> в <code>.env</code>). Ссылки в QR-кодах ведут на заглушку <code>YOUR_BOT</code> и не откроют бота. Заполните имя бота и перезапустите панель перед печатью.</div>
+{% endif %}
+{% if not items %}
+<div class="empty no-print">У объекта нет включённых точек обхода. <a href="/objects/{{ obj.id }}#checkpoints">Добавьте точки</a>.</div>
+{% endif %}
+<div class="sheets">
+{% for page in pages %}
+  <section class="sheet">
+  {% for cp in page %}
+    <article class="qr-card">
+      <div class="qr-card-top">
+        <span class="qr-agency">{{ settings.agency_name }}</span>
+        <span class="qr-num">Точка {{ cp.n }}</span>
+      </div>
+      <div class="qr-object" title="{{ obj.name }}">{{ obj.name }}</div>
+      {% set nlen = cp.name|length %}
+      <div class="qr-name{{ ' qr-name-xlong' if nlen > 60 else (' qr-name-long' if nlen > 28 else '') }}" title="{{ cp.name }}">{{ cp.name }}</div>
+      <div class="qr-code">{{ qr_svg(cp.link) }}</div>
+      <div class="qr-cta">Наведите камеру телефона</div>
+      <div class="qr-help">и нажмите на ссылку — откроется бот и отметит точку обхода</div>
+      <div class="qr-foot mono">{{ cp.code }}</div>
+    </article>
+  {% endfor %}
+  </section>
+{% endfor %}
+</div>
+</body>
+</html>

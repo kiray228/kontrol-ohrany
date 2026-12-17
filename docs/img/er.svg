@@ -1,0 +1,276 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1380" height="1024" viewBox="0 0 1380 1024" font-family="Segoe UI, Arial, sans-serif"><defs>
+ <marker id="one" viewBox="0 0 14 14" refX="13" refY="7" markerWidth="12" markerHeight="12" orient="auto" markerUnits="userSpaceOnUse">
+  <path d="M8,1 L8,13 M11,1 L11,13" stroke="#333" stroke-width="1.6" fill="none"/></marker>
+ <marker id="many" viewBox="0 0 14 14" refX="1" refY="7" markerWidth="13" markerHeight="13" orient="auto" markerUnits="userSpaceOnUse">
+  <path d="M1,1 L13,7 L1,13 M1,7 L13,7" stroke="#333" stroke-width="1.5" fill="none"/></marker>
+</defs><rect width="100%" height="100%" fill="#FFFFFF"/><path d="M280,84 L330,84 L330,64 L380,64" fill="none" stroke="#2E7BBF" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M740,144 L700,144 L700,64 L640,64" fill="none" stroke="#3E7B39" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M500,440 L500,372 L810,372 L810,282" fill="none" stroke="#C46A1B" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M440,440 L440,282" fill="none" stroke="#7B3FA0" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M280,504 L330,504 L330,484 L380,484" fill="none" stroke="#B8892B" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M240,440 L240,408 L780,408 L780,282" fill="none" stroke="#1E8C8C" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M1100,504 L1070,504 L1070,424 L560,424 L560,440" fill="none" stroke="#B03A48" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M1160,440 L1160,390 L940,390 L940,282" fill="none" stroke="#2E7BBF" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M1220,440 L1220,354 L530,354 L530,282" fill="none" stroke="#3E7B39" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M740,504 L700,504 L700,484 L640,484" fill="none" stroke="#C46A1B" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M870,440 L870,282" fill="none" stroke="#7B3FA0" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M1140,262 L1140,300 L600,300 L600,282" fill="none" stroke="#B8892B" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M1100,164 L1050,164 L1050,64 L1000,64" fill="none" stroke="#1E8C8C" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M1180,262 L1180,318 L620,318 L620,440" fill="none" stroke="#B03A48" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/>
+<path d="M1230,802 L1230,762" fill="none" stroke="#2E7BBF" stroke-width="2" marker-end="url(#one)" marker-start="url(#many)"/><rect x="380" y="20" width="260" height="262" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M380,28 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="510.0" y="41" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">objects</text>
+<text x="390" y="68" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="518" y="68" font-size="11" fill="#666">INTEGER</text>
+<text x="632" y="68" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="390" y="88" font-size="12.5" font-weight="400" fill="#222">name</text>
+<text x="518" y="88" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="108" font-size="12.5" font-weight="400" fill="#222">address</text>
+<text x="518" y="108" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="128" font-size="12.5" font-weight="400" fill="#222">client_name</text>
+<text x="518" y="128" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="148" font-size="12.5" font-weight="400" fill="#222">client_contact</text>
+<text x="518" y="148" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="168" font-size="12.5" font-weight="400" fill="#222">lat</text>
+<text x="518" y="168" font-size="11" fill="#666">REAL</text>
+<text x="390" y="188" font-size="12.5" font-weight="400" fill="#222">lon</text>
+<text x="518" y="188" font-size="11" fill="#666">REAL</text>
+<text x="390" y="208" font-size="12.5" font-weight="400" fill="#222">radius_m</text>
+<text x="518" y="208" font-size="11" fill="#666">INTEGER</text>
+<text x="390" y="228" font-size="12.5" font-weight="400" fill="#222">round_interval_min</text>
+<text x="518" y="228" font-size="11" fill="#666">INTEGER</text>
+<text x="390" y="248" font-size="12.5" font-weight="400" fill="#222">active</text>
+<text x="518" y="248" font-size="11" fill="#666">INTEGER</text>
+<text x="390" y="268" font-size="12.5" font-weight="400" fill="#222">created_at</text>
+<text x="518" y="268" font-size="11" fill="#666">TEXT</text>
+<rect x="20" y="20" width="260" height="202" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M20,28 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="150.0" y="41" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">checkpoints</text>
+<text x="30" y="68" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="158" y="68" font-size="11" fill="#666">INTEGER</text>
+<text x="272" y="68" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="30" y="88" font-size="12.5" font-weight="400" fill="#9A3B00">object_id</text>
+<text x="158" y="88" font-size="11" fill="#666">INTEGER</text>
+<text x="272" y="88" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→objects</text>
+<text x="30" y="108" font-size="12.5" font-weight="400" fill="#222">name</text>
+<text x="158" y="108" font-size="11" fill="#666">TEXT</text>
+<text x="30" y="128" font-size="12.5" font-weight="400" fill="#222">code</text>
+<text x="158" y="128" font-size="11" fill="#666">TEXT</text>
+<text x="30" y="148" font-size="12.5" font-weight="400" fill="#222">lat</text>
+<text x="158" y="148" font-size="11" fill="#666">REAL</text>
+<text x="30" y="168" font-size="12.5" font-weight="400" fill="#222">lon</text>
+<text x="158" y="168" font-size="11" fill="#666">REAL</text>
+<text x="30" y="188" font-size="12.5" font-weight="400" fill="#222">sort_order</text>
+<text x="158" y="188" font-size="11" fill="#666">INTEGER</text>
+<text x="30" y="208" font-size="12.5" font-weight="400" fill="#222">active</text>
+<text x="158" y="208" font-size="11" fill="#666">INTEGER</text>
+<rect x="740" y="20" width="260" height="262" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M740,28 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="870.0" y="41" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">guards</text>
+<text x="750" y="68" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="878" y="68" font-size="11" fill="#666">INTEGER</text>
+<text x="992" y="68" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="750" y="88" font-size="12.5" font-weight="400" fill="#222">full_name</text>
+<text x="878" y="88" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="108" font-size="12.5" font-weight="400" fill="#222">phone</text>
+<text x="878" y="108" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="128" font-size="12.5" font-weight="400" fill="#222">role</text>
+<text x="878" y="128" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="148" font-size="12.5" font-weight="400" fill="#9A3B00">object_id</text>
+<text x="878" y="148" font-size="11" fill="#666">INTEGER</text>
+<text x="992" y="148" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→objects</text>
+<text x="750" y="168" font-size="12.5" font-weight="400" fill="#222">invite_code</text>
+<text x="878" y="168" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="188" font-size="12.5" font-weight="400" fill="#222">tg_user_id</text>
+<text x="878" y="188" font-size="11" fill="#666">INTEGER</text>
+<text x="750" y="208" font-size="12.5" font-weight="400" fill="#222">tg_username</text>
+<text x="878" y="208" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="228" font-size="12.5" font-weight="400" fill="#222">license_until</text>
+<text x="878" y="228" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="248" font-size="12.5" font-weight="400" fill="#222">active</text>
+<text x="878" y="248" font-size="11" fill="#666">INTEGER</text>
+<text x="750" y="268" font-size="12.5" font-weight="400" fill="#222">created_at</text>
+<text x="878" y="268" font-size="11" fill="#666">TEXT</text>
+<rect x="380" y="440" width="260" height="282" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M380,448 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="510.0" y="461" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">shifts</text>
+<text x="390" y="488" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="518" y="488" font-size="11" fill="#666">INTEGER</text>
+<text x="632" y="488" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="390" y="508" font-size="12.5" font-weight="400" fill="#9A3B00">guard_id</text>
+<text x="518" y="508" font-size="11" fill="#666">INTEGER</text>
+<text x="632" y="508" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→guards</text>
+<text x="390" y="528" font-size="12.5" font-weight="400" fill="#9A3B00">object_id</text>
+<text x="518" y="528" font-size="11" fill="#666">INTEGER</text>
+<text x="632" y="528" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→objects</text>
+<text x="390" y="548" font-size="12.5" font-weight="400" fill="#222">started_at</text>
+<text x="518" y="548" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="568" font-size="12.5" font-weight="400" fill="#222">ended_at</text>
+<text x="518" y="568" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="588" font-size="12.5" font-weight="400" fill="#222">start_lat</text>
+<text x="518" y="588" font-size="11" fill="#666">REAL</text>
+<text x="390" y="608" font-size="12.5" font-weight="400" fill="#222">start_lon</text>
+<text x="518" y="608" font-size="11" fill="#666">REAL</text>
+<text x="390" y="628" font-size="12.5" font-weight="400" fill="#222">start_distance_m</text>
+<text x="518" y="628" font-size="11" fill="#666">REAL</text>
+<text x="390" y="648" font-size="12.5" font-weight="400" fill="#222">start_selfie</text>
+<text x="518" y="648" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="668" font-size="12.5" font-weight="400" fill="#222">end_lat</text>
+<text x="518" y="668" font-size="11" fill="#666">REAL</text>
+<text x="390" y="688" font-size="12.5" font-weight="400" fill="#222">end_lon</text>
+<text x="518" y="688" font-size="11" fill="#666">REAL</text>
+<text x="390" y="708" font-size="12.5" font-weight="400" fill="#222">end_note</text>
+<text x="518" y="708" font-size="11" fill="#666">TEXT</text>
+<rect x="20" y="440" width="260" height="202" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M20,448 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="150.0" y="461" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">checkpoint_scans</text>
+<text x="30" y="488" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="158" y="488" font-size="11" fill="#666">INTEGER</text>
+<text x="272" y="488" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="30" y="508" font-size="12.5" font-weight="400" fill="#9A3B00">shift_id</text>
+<text x="158" y="508" font-size="11" fill="#666">INTEGER</text>
+<text x="272" y="508" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→shifts</text>
+<text x="30" y="528" font-size="12.5" font-weight="400" fill="#9A3B00">guard_id</text>
+<text x="158" y="528" font-size="11" fill="#666">INTEGER</text>
+<text x="272" y="528" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→guards</text>
+<text x="30" y="548" font-size="12.5" font-weight="400" fill="#222">scanned_at</text>
+<text x="158" y="548" font-size="11" fill="#666">TEXT</text>
+<text x="30" y="568" font-size="12.5" font-weight="400" fill="#222">lat</text>
+<text x="158" y="568" font-size="11" fill="#666">REAL</text>
+<text x="30" y="588" font-size="12.5" font-weight="400" fill="#222">lon</text>
+<text x="158" y="588" font-size="11" fill="#666">REAL</text>
+<text x="30" y="608" font-size="12.5" font-weight="400" fill="#222">distance_m</text>
+<text x="158" y="608" font-size="11" fill="#666">REAL</text>
+<text x="30" y="628" font-size="12.5" font-weight="400" fill="#222">verified</text>
+<text x="158" y="628" font-size="11" fill="#666">INTEGER</text>
+<rect x="1100" y="440" width="260" height="322" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M1100,448 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="1230.0" y="461" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">incidents</text>
+<text x="1110" y="488" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="1238" y="488" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="488" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="1110" y="508" font-size="12.5" font-weight="400" fill="#9A3B00">shift_id</text>
+<text x="1238" y="508" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="508" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→shifts</text>
+<text x="1110" y="528" font-size="12.5" font-weight="400" fill="#9A3B00">guard_id</text>
+<text x="1238" y="528" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="528" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→guards</text>
+<text x="1110" y="548" font-size="12.5" font-weight="400" fill="#9A3B00">object_id</text>
+<text x="1238" y="548" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="548" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→objects</text>
+<text x="1110" y="568" font-size="12.5" font-weight="400" fill="#222">created_at</text>
+<text x="1238" y="568" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="588" font-size="12.5" font-weight="400" fill="#222">kind</text>
+<text x="1238" y="588" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="608" font-size="12.5" font-weight="400" fill="#222">text</text>
+<text x="1238" y="608" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="628" font-size="12.5" font-weight="400" fill="#222">media_path</text>
+<text x="1238" y="628" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="648" font-size="12.5" font-weight="400" fill="#222">media_type</text>
+<text x="1238" y="648" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="668" font-size="12.5" font-weight="400" fill="#222">lat</text>
+<text x="1238" y="668" font-size="11" fill="#666">REAL</text>
+<text x="1110" y="688" font-size="12.5" font-weight="400" fill="#222">lon</text>
+<text x="1238" y="688" font-size="11" fill="#666">REAL</text>
+<text x="1110" y="708" font-size="12.5" font-weight="400" fill="#222">status</text>
+<text x="1238" y="708" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="728" font-size="12.5" font-weight="400" fill="#222">resolved_at</text>
+<text x="1238" y="728" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="748" font-size="12.5" font-weight="400" fill="#222">resolution</text>
+<text x="1238" y="748" font-size="11" fill="#666">TEXT</text>
+<rect x="740" y="440" width="260" height="202" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M740,448 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="870.0" y="461" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">awake_checks</text>
+<text x="750" y="488" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="878" y="488" font-size="11" fill="#666">INTEGER</text>
+<text x="992" y="488" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="750" y="508" font-size="12.5" font-weight="400" fill="#9A3B00">shift_id</text>
+<text x="878" y="508" font-size="11" fill="#666">INTEGER</text>
+<text x="992" y="508" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→shifts</text>
+<text x="750" y="528" font-size="12.5" font-weight="400" fill="#9A3B00">guard_id</text>
+<text x="878" y="528" font-size="11" fill="#666">INTEGER</text>
+<text x="992" y="528" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→guards</text>
+<text x="750" y="548" font-size="12.5" font-weight="400" fill="#222">sent_at</text>
+<text x="878" y="548" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="568" font-size="12.5" font-weight="400" fill="#222">deadline_at</text>
+<text x="878" y="568" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="588" font-size="12.5" font-weight="400" fill="#222">answered_at</text>
+<text x="878" y="588" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="608" font-size="12.5" font-weight="400" fill="#222">status</text>
+<text x="878" y="608" font-size="11" fill="#666">TEXT</text>
+<text x="750" y="628" font-size="12.5" font-weight="400" fill="#222">tg_message_id</text>
+<text x="878" y="628" font-size="11" fill="#666">INTEGER</text>
+<rect x="1100" y="20" width="260" height="242" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M1100,28 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="1230.0" y="41" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">alerts</text>
+<text x="1110" y="68" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="1238" y="68" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="68" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="1110" y="88" font-size="12.5" font-weight="400" fill="#222">created_at</text>
+<text x="1238" y="88" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="108" font-size="12.5" font-weight="400" fill="#222">kind</text>
+<text x="1238" y="108" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="128" font-size="12.5" font-weight="400" fill="#222">severity</text>
+<text x="1238" y="128" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="148" font-size="12.5" font-weight="400" fill="#9A3B00">object_id</text>
+<text x="1238" y="148" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="148" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→objects</text>
+<text x="1110" y="168" font-size="12.5" font-weight="400" fill="#9A3B00">guard_id</text>
+<text x="1238" y="168" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="168" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→guards</text>
+<text x="1110" y="188" font-size="12.5" font-weight="400" fill="#9A3B00">shift_id</text>
+<text x="1238" y="188" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="188" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→shifts</text>
+<text x="1110" y="208" font-size="12.5" font-weight="400" fill="#222">ref_id</text>
+<text x="1238" y="208" font-size="11" fill="#666">INTEGER</text>
+<text x="1110" y="228" font-size="12.5" font-weight="400" fill="#222">text</text>
+<text x="1238" y="228" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="248" font-size="12.5" font-weight="400" fill="#222">seen</text>
+<text x="1238" y="248" font-size="11" fill="#666">INTEGER</text>
+<rect x="20" y="802" width="260" height="182" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M20,810 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="150.0" y="823" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">dispatch_outbox</text>
+<text x="30" y="850" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="158" y="850" font-size="11" fill="#666">INTEGER</text>
+<text x="272" y="850" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="30" y="870" font-size="12.5" font-weight="400" fill="#222">created_at</text>
+<text x="158" y="870" font-size="11" fill="#666">TEXT</text>
+<text x="30" y="890" font-size="12.5" font-weight="400" fill="#222">text</text>
+<text x="158" y="890" font-size="11" fill="#666">TEXT</text>
+<text x="30" y="910" font-size="12.5" font-weight="400" fill="#222">status</text>
+<text x="158" y="910" font-size="11" fill="#666">TEXT</text>
+<text x="30" y="930" font-size="12.5" font-weight="400" fill="#222">attempts</text>
+<text x="158" y="930" font-size="11" fill="#666">INTEGER</text>
+<text x="30" y="950" font-size="12.5" font-weight="400" fill="#222">last_error</text>
+<text x="158" y="950" font-size="11" fill="#666">TEXT</text>
+<text x="30" y="970" font-size="12.5" font-weight="400" fill="#222">sent_at</text>
+<text x="158" y="970" font-size="11" fill="#666">TEXT</text>
+<rect x="1100" y="802" width="260" height="162" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M1100,810 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="1230.0" y="823" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">incident_events</text>
+<text x="1110" y="850" font-size="12.5" font-weight="700" fill="#13294B">id</text>
+<text x="1238" y="850" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="850" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="1110" y="870" font-size="12.5" font-weight="400" fill="#9A3B00">incident_id</text>
+<text x="1238" y="870" font-size="11" fill="#666">INTEGER</text>
+<text x="1352" y="870" text-anchor="end" font-size="10.5" fill="#9A3B00">FK→incidents</text>
+<text x="1110" y="890" font-size="12.5" font-weight="400" fill="#222">action</text>
+<text x="1238" y="890" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="910" font-size="12.5" font-weight="400" fill="#222">by_name</text>
+<text x="1238" y="910" font-size="11" fill="#666">TEXT</text>
+<text x="1110" y="930" font-size="12.5" font-weight="400" fill="#222">by_tg_user_id</text>
+<text x="1238" y="930" font-size="11" fill="#666">INTEGER</text>
+<text x="1110" y="950" font-size="12.5" font-weight="400" fill="#222">created_at</text>
+<text x="1238" y="950" font-size="11" fill="#666">TEXT</text>
+<rect x="380" y="802" width="260" height="122" rx="8" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<path d="M380,810 a8,8 0 0 1 8,-8 h244 a8,8 0 0 1 8,8 v22 h-260 z" fill="#DCE6F4"/>
+<text x="510.0" y="823" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">fsm_state</text>
+<text x="390" y="850" font-size="12.5" font-weight="700" fill="#13294B">key</text>
+<text x="518" y="850" font-size="11" fill="#666">TEXT</text>
+<text x="632" y="850" text-anchor="end" font-size="10.5" fill="#13294B">PK</text>
+<text x="390" y="870" font-size="12.5" font-weight="400" fill="#222">state</text>
+<text x="518" y="870" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="890" font-size="12.5" font-weight="400" fill="#222">data</text>
+<text x="518" y="890" font-size="11" fill="#666">TEXT</text>
+<text x="390" y="910" font-size="12.5" font-weight="400" fill="#222">updated_at</text>
+<text x="518" y="910" font-size="11" fill="#666">TEXT</text><text x="20" y="1010" font-size="12.5" fill="#555">PK — первичный ключ; FK→таблица — внешний ключ. Линия связи: «вилка» — у таблицы со ссылкой (многие), две черты — у таблицы, на которую ссылаются (один).</text></svg>

@@ -1,0 +1,7 @@
+[Unit]
+Description=Контроль охраны: обновление из репозитория
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash @APP_DIR@/app/deploy/update.sh

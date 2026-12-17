@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge, selfie, media_block %}
+{% block title %}Смена {{ s.guard_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+{% endblock %}
+{% block back %}<a class="back-link" href="/shifts">{{ icon("back") }} Журнал смен</a>{% endblock %}
+{% block heading %}{{ s.guard_name }} · {{ s.object_name }}{% endblock %}
+{% block sub %}
+{{ s.started_at|dt }} — {% if s.ended_at %}{{ s.ended_at|dt }} · {{ duration(s.started_at, s.ended_at) }}{% else %}<span class="status status-green"><span class="dot dot-green"></span>идёт {{ duration(s.started_at) }}</span>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="chips">
+  <span class="chip" title="Подтверждённые геолокацией — только они засчитываются в обход">Отметок: <b>{{ counts.scans_ok }}</b></span>
+  {% if counts.scans_unverified %}<span class="chip chip-warn" title="Нет геолокации или далеко от точки — в обход не засчитаны">Без подтверждения: <b>{{ counts.scans_unverified }}</b></span>{% endif %}
+  <span class="chip" title="Разные точки с подтверждённой отметкой">Точек посещено: <b>{{ counts.cp_visited }}/{{ counts.cp_total }}</b></span>
+  <span class="chip {{ 'chip-warn' if counts.gaps }}">Перерывов в обходе: <b>{{ counts.gaps }}</b></span>
+  <span class="chip {{ 'chip-bad' if counts.awake_missed }}">Проверки: <b>{{ counts.awake_ok }} ✓ / {{ counts.awake_missed }} ✗</b></span>
+  <span class="chip {{ 'chip-bad' if counts.incidents }}">Происшествий: <b>{{ counts.incidents }}</b></span>
+</div>
+
+<div class="split">
+  <div class="split-main">
+    <section class="card">
+      <h2 class="card-title">Хронология смены</h2>
+      <ol class="timeline">
+      {% for e in events %}
+        <li class="tl tl-{{ e.tone }} tl-{{ e.type }}">
+          <time class="tl-time" datetime="{{ e.at }}">{{ e.at|time }}{% if e.at[:10] != s.started_at[:10] %}<small>{{ e.at|date }}</small>{% endif %}</time>
+          <div class="tl-body">
+            <div class="tl-title">{{ e.title }}</div>
+            {% if e.type == "start" %}
+              <div class="tl-text">
+                {% if s.start_distance_m is none %}<span class="muted">Геолокация при заступлении не получена</span>
+                {% elif s.start_distance_m > s.radius_m %}<span class="text-bad strong">В {{ s.start_distance_m|dist }} от объекта</span> <span class="muted">— допустимо {{ s.radius_m }} м</span>
+                {% else %}<span class="text-ok">В {{ s.start_distance_m|dist }} от объекта</span>{% endif %}
+              </div>
+              {% if s.start_selfie %}<div class="tl-media">{{ selfie(s.start_selfie, "md") }}</div>{% endif %}
+            {% elif e.type == "scan" %}
+              {% set sc = e.scan %}
+              <div class="tl-text">
+                {% if sc.verified %}<span class="text-ok">{{ icon("check") }} подтверждена геолокацией{% if sc.distance_m is not none %} · {{ sc.distance_m|dist }}{% endif %}</span>
+                {% elif sc.distance_m is not none %}<span class="text-warn">не подтверждена: {{ sc.distance_m|dist }} от точки (норма до {{ checkpoint_radius }} м)</span>
+                {% else %}<span class="text-warn">без геолокации</span>{% endif %}
+              </div>
+            {% elif e.type == "round" %}
+              <div class="tl-text">
+                {{ e.at|time }}–{{ e.end|time }} · {{ minutes_between(e.at, e.end)|minutes }} ·
+                {% if e.unverified %}<span class="text-warn">не подтверждено геолокацией: {{ e.unverified }}</span>
+                {% else %}<span class="text-ok">{{ icon("check") }} все отметки подтверждены</span>{% endif %}
+              </div>
+              <details class="tl-details"{{ " open" if e.unverified }}>
+                <summary>Отметки ({{ e.scans|length }})</summary>
+                <ul class="tl-scans">
+                {% for sc in e.scans %}
+                  <li><time>{{ sc.scanned_at|time }}</time><span>{{ sc.cp_name }}</span>
+                    <span class="{{ 'text-ok' if sc.verified else 'text-warn' }}">{% if sc.verified %}✓{% if sc.distance_m is not none %} {{ sc.distance_m|dist }}{% endif %}{% elif sc.distance_m is not none %}{{ sc.distance_m|dist }} от точки{% else %}без геолокации{% endif %}</span></li>
+                {% endfor %}
+                </ul>
+              </details>
+            {% elif e.type == "awake" %}
+              {% set a = e.awake %}
+              <div class="tl-text">
+                {% if a.status == "ok" %}<span class="text-ok">Ответил в {{ a.answered_at|time }}{% if a.answered_at %} · через {{ minutes_between(a.sent_at, a.answered_at)|minutes }}{% endif %}</span>
+                {% elif a.status == "missed" %}<span class="text-bad strong">Не ответил до {{ a.deadline_at|time }}</span>
+                {% elif a.status == "cancelled" %}<span class="muted">Отменена: смена сдана до ответа</span>
+                {% else %}<span class="muted">Ожидает ответа до {{ a.deadline_at|time }}</span>{% endif %}
+              </div>
+            {% elif e.type == "incident" %}
+              {% set i = e.incident %}
+              <div class="tl-text">
+                {{ badge(incident_kind_label(i.kind), "bad" if i.kind == "sos" else "warn") }}
+                {{ badge(INCIDENT_STATUS.get(i.status, i.status), INCIDENT_STATUS_TONE.get(i.status, "off")) }}
+                {% if i.text %}<p>{{ i.text }}</p>{% endif %}
+                <a href="/incidents/{{ i.id }}">Открыть происшествие →</a>
+              </div>
+              {% if i.media_path %}<div class="tl-media">{{ media_block(i.media_path, i.media_type) }}</div>{% endif %}
+            {% elif e.type == "end" %}
+              <div class="tl-text">{% if s.end_note %}«{{ s.end_note }}»{% else %}<span class="muted">Без комментария</span>{% endif %}</div>
+            {% elif e.text %}
+              <div class="tl-text muted">{{ e.text }}</div>
+            {% endif %}
+          </div>
+        </li>
+      {% endfor %}
+      {% if not s.ended_at %}
+        <li class="tl tl-live"><time class="tl-time">сейчас</time><div class="tl-body"><div class="tl-title muted">Смена продолжается</div></div></li>
+      {% endif %}
+      </ol>
+    </section>
+  </div>
+  <aside class="split-side">
+    <section class="card">
+      <h2 class="card-title">Охранник</h2>
+      <div class="person person-lg">
+        {{ selfie(s.start_selfie, "lg") }}
+        <div>
+          <a href="/guards/{{ s.guard_id }}" class="strong">{{ s.guard_name }}</a>
+          {% if s.guard_phone %}<div><a href="tel:{{ s.guard_phone }}">{{ s.guard_phone }}</a></div>{% endif %}
+          {% if s.tg_username %}<div class="muted small">@{{ s.tg_username }}</div>{% endif %}
+        </div>
+      </div>
+      <dl class="dl">
+        <dt>Объект</dt><dd><a href="/objects/{{ s.object_id }}">{{ s.object_name }}</a>{% if s.object_address %}<div class="muted small">{{ s.object_address }}</div>{% endif %}</dd>
+        <dt>Обход</dt><dd>не реже, чем раз в {{ s.round_interval_min|minutes }}</dd>
+        {% if s.end_note %}<dt>При сдаче</dt><dd>«{{ s.end_note }}»</dd>{% endif %}
+      </dl>
+    </section>
+    <section class="card card-flush">
+      <div class="card-head"><h2>Карта смены</h2></div>
+      <div id="shift-map" class="map map-shift"></div>
+      <div class="map-legend small muted">
+        <span><i class="dot dot-blue"></i>объект</span><span><i class="dot dot-green"></i>отметка подтверждена</span><span><i class="dot dot-yellow"></i>не подтверждена</span><span><i class="dot dot-violet"></i>заступление / сдача</span>
+      </div>
+      <div class="map-fallback muted" id="map-fallback" hidden>Карта не загрузилась (нет доступа к интернету).</div>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>window.SHIFT_MAP = {{ map_points|tojson }};</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/static/shift.js?v=19"></script>
+{% endblock %}

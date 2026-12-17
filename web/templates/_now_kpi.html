@@ -1,0 +1,27 @@
+<div class="kpis">
+  <a class="kpi" href="#now-shifts">
+    <span class="kpi-label">На смене</span>
+    <span class="kpi-value">{{ kpi.on_shift }}</span>
+    <span class="kpi-sub">{{ plural(kpi.on_shift, "охранник", "охранника", "охранников") }}</span>
+  </a>
+  <a class="kpi kpi-ok" href="/objects">
+    <span class="kpi-label">Под охраной</span>
+    <span class="kpi-value">{{ kpi.guarded }}</span>
+    <span class="kpi-sub">из {{ kpi.objects_total }} {{ plural(kpi.objects_total, "объекта", "объектов", "объектов") }}</span>
+  </a>
+  <a class="kpi {{ 'kpi-muted' if kpi.unguarded else '' }}" href="/objects">
+    <span class="kpi-label">Без охраны</span>
+    <span class="kpi-value">{{ kpi.unguarded }}</span>
+    <span class="kpi-sub">{{ plural(kpi.unguarded, "объект", "объекта", "объектов") }} без открытой смены</span>
+  </a>
+  <a class="kpi {{ 'kpi-bad' if kpi.alerts_24h_unseen else '' }}" href="#alerts">
+    <span class="kpi-label">Тревоги за сутки</span>
+    <span class="kpi-value">{{ kpi.alerts_24h }}</span>
+    <span class="kpi-sub">{% if kpi.alerts_24h_unseen %}непросмотрено: {{ kpi.alerts_24h_unseen }}{% elif kpi.alerts_24h %}все просмотрены{% else %}всё спокойно{% endif %}</span>
+  </a>
+  <a class="kpi {{ 'kpi-warn' if kpi.overdue else '' }}" href="#now-shifts">
+    <span class="kpi-label">Просроченные обходы</span>
+    <span class="kpi-value">{{ kpi.overdue }}</span>
+    <span class="kpi-sub">{% if kpi.overdue %}{{ plural(kpi.overdue, "смена", "смены", "смен") }} без обхода{% else %}все обходы в срок{% endif %}</span>
+  </a>
+</div>

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge, media_block %}
+{% block title %}Происшествие №{{ i.id }}{% endblock %}
+{% block back %}<a class="back-link" href="/incidents">{{ icon("back") }} Происшествия</a>{% endblock %}
+{% block heading %}{{ incident_kind_label(i.kind) }} · {{ i.object_name or "объект не указан" }}{% endblock %}
+{% block sub %}№{{ i.id }} · {{ i.created_at|dt }} · {{ badge(INCIDENT_STATUS.get(i.status, i.status), INCIDENT_STATUS_TONE.get(i.status, "off")) }}{% endblock %}
+{% block content %}
+<div class="split">
+  <div class="split-main">
+    <section class="card">
+      <h2 class="card-title">Что произошло</h2>
+      {% if i.text %}<p class="incident-text-lg">{{ i.text }}</p>{% else %}<p class="muted">Охранник не добавил описание.</p>{% endif %}
+      {% if i.media_path %}
+        <div class="incident-media-lg">{{ media_block(i.media_path, i.media_type, big=True) }}</div>
+        <p class="small"><a href="{{ i.media_path|media }}" target="_blank" rel="noopener">{{ icon("download") }} Открыть файл ({{ MEDIA_LABELS.get(i.media_type, "файл")|lower }})</a></p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Статус и решение</h2>
+      {% if error %}<div class="flash flash-bad">{{ error }}</div>{% endif %}
+      <form method="post" action="/incidents/{{ i.id }}/status" class="stack">
+        <div class="seg seg-radio" role="radiogroup" aria-label="Статус">
+          {% for key, label in INCIDENT_STATUS.items() %}
+          <label class="seg-opt seg-{{ INCIDENT_STATUS_TONE[key] }}"><input type="radio" name="status" value="{{ key }}" {{ "checked" if (selected or i.status) == key }}><span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
+        <label class="field">
+          <span>Решение / комментарий{% if i.status != "closed" %} <small class="muted">(обязательно при закрытии)</small>{% endif %}</span>
+          <textarea name="resolution" rows="4" maxlength="2000" placeholder="Что сделано: вызвана полиция, составлен акт, клиент уведомлён…">{{ i.resolution or "" }}</textarea>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+          {% if i.resolved_at %}<span class="muted small">Закрыто {{ i.resolved_at|dt }}</span>{% endif %}
+        </div>
+      </form>
+    </section>
+  </div>
+  <aside class="split-side">
+    <section class="card">
+      <h2 class="card-title">Подробности</h2>
+      <dl class="dl">
+        <dt>Объект</dt><dd>{% if i.object_id %}<a href="/objects/{{ i.object_id }}">{{ i.object_name }}</a>{% if i.object_address %}<div class="muted small">{{ i.object_address }}</div>{% endif %}{% else %}—{% endif %}</dd>
+        <dt>Охранник</dt><dd><a href="/guards/{{ i.guard_id }}">{{ i.guard_name }}</a>{% if i.guard_phone %}<div><a href="tel:{{ i.guard_phone }}">{{ i.guard_phone }}</a></div>{% endif %}</dd>
+        <dt>Время</dt><dd>{{ i.created_at|dt }}</dd>
+        {% if i.shift_id %}<dt>Смена</dt><dd><a href="/shifts/{{ i.shift_id }}">Карточка смены →</a></dd>{% endif %}
+        <dt>Место</dt><dd>{% if i.lat is not none %}<a href="{{ map_link(i.lat, i.lon) }}" target="_blank" rel="noopener">{{ icon("map") }} Открыть на карте</a><div class="muted small mono">{{ "%.5f"|format(i.lat) }}, {{ "%.5f"|format(i.lon) }}</div>{% else %}<span class="muted">геолокации нет</span>{% endif %}</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

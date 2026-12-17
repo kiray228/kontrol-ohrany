@@ -1,0 +1,30 @@
+{% from "_macros.html" import icon %}<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>Вход · Контроль охраны</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=19">
+</head>
+<body class="login-body">
+<main class="login-card">
+  <div class="login-brand">
+    <span class="brand-mark">{{ icon("shield") }}</span>
+    <div><b>Контроль охраны</b><small>{{ settings.agency_name }}</small></div>
+  </div>
+  <h1>Вход в панель</h1>
+  <p class="muted">Для руководителя и диспетчера.</p>
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label class="field">
+      <span>Пароль</span>
+      <input type="password" name="password" autocomplete="current-password" autofocus required>
+    </label>
+    {% if error %}<div class="flash flash-bad">{{ error }}</div>{% endif %}
+    <button type="submit" class="btn btn-primary btn-block">Войти</button>
+  </form>
+</main>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Отчёты{% endblock %}
+{% block back %}<a class="back-link" href="/reports">{{ icon("back") }} Отчёты</a>{% endblock %}
+{% block heading %}Отчёты пока недоступны{% endblock %}
+{% block content %}
+<section class="card empty-card">
+  <p>{{ message or "Модуль отчётов ещё не готов. Остальная панель работает." }}</p>
+  <p><a class="btn btn-primary" href="/reports">Вернуться</a></p>
+</section>
+{% endblock %}

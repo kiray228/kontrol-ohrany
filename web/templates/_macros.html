@@ -1,0 +1,74 @@
+{% macro icon(name, cls="") -%}
+<svg class="ic {{ cls }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "now" -%}<path d="M3 12h4l3-8 4 16 3-8h4"/>
+{%- elif name == "objects" -%}<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8.5 7.5h2M13.5 7.5h2M8.5 11.5h2M13.5 11.5h2M10 21v-4h4v4"/>
+{%- elif name == "guards" -%}<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17.5 14c2.4 0 4 1.7 4 4.5"/>
+{%- elif name == "shifts" -%}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>
+{%- elif name == "incidents" -%}<path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.2v.3"/>
+{%- elif name == "reports" -%}<path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7.5h5M9 12.5h7M9 16.5h5"/>
+{%- elif name == "shield" -%}<path d="M12 2.5 4.5 5.5v5.7c0 4.8 3.2 8.9 7.5 10.3 4.3-1.4 7.5-5.5 7.5-10.3V5.5L12 2.5z"/><path d="m8.8 12 2.3 2.3 4.2-4.6"/>
+{%- elif name == "logout" -%}<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h11"/>
+{%- elif name == "menu" -%}<path d="M4 6.5h16M4 12h16M4 17.5h16"/>
+{%- elif name == "plus" -%}<path d="M12 5v14M5 12h14"/>
+{%- elif name == "print" -%}<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3"/><rect x="7" y="14" width="10" height="7"/>
+{%- elif name == "pin" -%}<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>
+{%- elif name == "qr" -%}<rect x="3.5" y="3.5" width="6" height="6"/><rect x="14.5" y="3.5" width="6" height="6"/><rect x="3.5" y="14.5" width="6" height="6"/><path d="M14.5 14.5h2.5v2.5h-2.5zM18 18h2.5v2.5H18zM14.5 20.5h1M20.5 14.5v1"/>
+{%- elif name == "check" -%}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+{%- elif name == "x" -%}<path d="M6 6l12 12M18 6 6 18"/>
+{%- elif name == "map" -%}<path d="m3 6.5 6-3 6 3 6-3v14l-6 3-6-3-6 3z"/><path d="M9 3.5v14M15 6.5v14"/>
+{%- elif name == "phone" -%}<path d="M5 3.5h3.5l1.8 4.5-2.3 1.4a11 11 0 0 0 6.6 6.6l1.4-2.3 4.5 1.8V19a1.5 1.5 0 0 1-1.6 1.5C10.6 20 4 13.4 3.5 5.1A1.5 1.5 0 0 1 5 3.5z"/>
+{%- elif name == "link" -%}<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>
+{%- elif name == "copy" -%}<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.5"/><path d="M15.5 8.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h3.5"/>
+{%- elif name == "refresh" -%}<path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5L20 15.5M20 20v-4.5h-4.5"/>
+{%- elif name == "up" -%}<path d="m6 15 6-6 6 6"/>
+{%- elif name == "down" -%}<path d="m6 9 6 6 6-6"/>
+{%- elif name == "arrow" -%}<path d="M5 12h14M13 6l6 6-6 6"/>
+{%- elif name == "back" -%}<path d="M19 12H5M11 6l-6 6 6 6"/>
+{%- elif name == "camera" -%}<path d="M3.5 7.5h4l1.5-2.5h6l1.5 2.5h4v12h-17z"/><circle cx="12" cy="13" r="3.5"/>
+{%- elif name == "download" -%}<path d="M12 4v11M7 10.5l5 5 5-5M4.5 20h15"/>
+{%- elif name == "telegram" -%}<path d="M21 4 3 11l6 2.2M21 4l-3 16-6.5-5M21 4 9 13.2v5.3l2.5-3.5"/>
+{%- elif name == "bell" -%}<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>
+{%- elif name == "filter" -%}<path d="M3.5 5h17l-6.5 8v6l-4-2v-4z"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro badge(text, tone="off", cls="") -%}
+<span class="badge badge-{{ tone }} {{ cls }}">{{ text }}</span>
+{%- endmacro %}
+
+{% macro dot(status) -%}
+<span class="dot dot-{{ status }}" aria-hidden="true"></span>
+{%- endmacro %}
+
+{% macro field_error(errors, name) -%}
+{% if errors and errors.get(name) %}<div class="field-error">{{ errors[name] }}</div>{% endif %}
+{%- endmacro %}
+
+{% macro pager(page, pages, base_qs, path) -%}
+{% if pages > 1 %}
+<nav class="pager" aria-label="Страницы">
+  {% if page > 1 %}<a class="btn btn-ghost btn-sm" href="{{ path }}?{{ base_qs }}&page={{ page - 1 }}">← Назад</a>{% endif %}
+  <span class="muted">Страница {{ page }} из {{ pages }}</span>
+  {% if page < pages %}<a class="btn btn-ghost btn-sm" href="{{ path }}?{{ base_qs }}&page={{ page + 1 }}">Дальше →</a>{% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{% macro media_block(path, media_type, big=False) -%}
+{% set kind = media_kind(path, media_type) %}
+{% if kind == "photo" %}
+  <a href="{{ path|media }}" data-lightbox class="media-photo {{ 'media-big' if big }}"><img src="{{ (path|media) if big else (path|thumb) }}" alt="Фото" loading="lazy"></a>
+{% elif kind == "video" %}
+  <video class="media-video {{ 'media-big' if big }}" src="{{ path|media }}" controls preload="metadata" playsinline></video>
+{% elif kind == "audio" %}
+  <audio class="media-audio" src="{{ path|media }}" controls preload="none"></audio>
+{% elif kind == "file" %}
+  <a class="btn btn-ghost btn-sm" href="{{ path|media }}" target="_blank" rel="noopener">{{ icon("download") }} Файл</a>
+{% endif %}
+{%- endmacro %}
+
+{% macro selfie(path, size="sm") -%}
+{% if path %}<a href="{{ path|media }}" data-lightbox class="selfie selfie-{{ size }}" title="Селфи при заступлении"><img src="{{ path|thumb }}" alt="Селфи" loading="lazy"></a>
+{% else %}<span class="selfie selfie-{{ size }} selfie-none" title="Селфи нет">{{ icon("camera") }}</span>{% endif %}
+{%- endmacro %}

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge, media_block, pager %}
+{% from "_filters.html" import filter_bar %}
+{% block title %}Происшествия{% endblock %}
+{% block heading %}Происшествия{% endblock %}
+{% block sub %}{% if filters.date_from %}{{ filters.date_from|date }} — {{ filters.date_to|date }}{% else %}За всё время{% endif %} · всего {{ total }}{% endblock %}
+{% block content %}
+{% call filter_bar("/incidents", filters, objects, guards) %}
+  <label class="field field-sm">
+    <span>Статус</span>
+    <select name="status">
+      <option value="">Любой</option>
+      <option value="open" {{ "selected" if filters.status == "open" }}>Незакрытые</option>
+      {% for key, label in INCIDENT_STATUS.items() %}<option value="{{ key }}" {{ "selected" if filters.status == key }}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="field field-sm">
+    <span>Тип</span>
+    <select name="kind">
+      <option value="">Любой</option>
+      {% for key, label in INCIDENT_KINDS.items() %}<option value="{{ key }}" {{ "selected" if filters.kind == key }}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+{% endcall %}
+
+<div class="chips">
+  {% for key, label in INCIDENT_STATUS.items() %}
+  <span class="chip {{ 'chip-' ~ INCIDENT_STATUS_TONE[key] if by_status.get(key) and key != 'closed' }}">{{ label }}: <b>{{ by_status.get(key, 0) }}</b></span>
+  {% endfor %}
+</div>
+
+{% if items %}
+<div class="incidents">
+{% for i in items %}
+  <article class="card incident status-{{ i.status }}{{ ' incident-sos' if i.kind == 'sos' }}">
+    <div class="incident-media">
+      {% if i.media_path %}{{ media_block(i.media_path, i.media_type) }}
+      {% else %}<div class="media-none">{{ icon("incidents") }}<span>без медиа</span></div>{% endif %}
+    </div>
+    <div class="incident-body">
+      <div class="incident-top">
+        {{ badge(incident_kind_label(i.kind), "bad" if i.kind in ("sos", "fire", "intruder") else "warn") }}
+        {{ badge(INCIDENT_STATUS.get(i.status, i.status), INCIDENT_STATUS_TONE.get(i.status, "off")) }}
+        <time class="muted small" datetime="{{ i.created_at }}">{{ i.created_at|dt }}</time>
+      </div>
+      <h3 class="incident-title"><a href="/incidents/{{ i.id }}">{{ i.object_name|wb or "Объект не указан" }}</a></h3>
+      <div class="muted small">{{ i.guard_name }}{% if i.guard_phone %} · <a href="tel:{{ i.guard_phone }}">{{ i.guard_phone }}</a>{% endif %}</div>
+      {% if i.text %}<p class="incident-text">{{ i.text|wb }}</p>{% endif %}
+      {% if i.status == "closed" and i.resolution %}<p class="resolution">{{ icon("check") }} {{ i.resolution }}</p>{% endif %}
+      <div class="incident-actions">
+        <a class="btn btn-ghost btn-sm" href="/incidents/{{ i.id }}">Открыть</a>
+        {% if i.lat is not none %}<a class="btn btn-ghost btn-sm" href="{{ map_link(i.lat, i.lon) }}" target="_blank" rel="noopener">{{ icon("map") }}<span>На карте</span></a>{% endif %}
+        {% if i.status == "new" %}
+        <form method="post" action="/incidents/{{ i.id }}/status">
+          <input type="hidden" name="status" value="in_work">
+          <input type="hidden" name="back" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+          <button type="submit" class="btn btn-sm">Взять в работу</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </article>
+{% endfor %}
+</div>
+{{ pager(page, pages, base_qs, "/incidents") }}
+{% else %}
+<section class="card"><div class="empty">Происшествий за выбранный период нет.</div></section>
+{% endif %}
+{% endblock %}

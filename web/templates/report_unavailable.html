@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Отчёты пока недоступны</title>
+<style>
+  body { font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: #1b2330;
+         background: #f4f6f9; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+  .box { background: #fff; border: 1px solid #e3e7ee; border-radius: 12px; padding: 28px 32px; max-width: 520px; text-align: center; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0; color: #6b7686; }
+  .err { margin-top: 12px; color: #b42318; font-size: 13px; word-break: break-word; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>Отчёты пока недоступны</h1>
+    <p>Модуль отчётов ещё не готов. Попробуйте позже.</p>
+    {% if message %}<p class="err">{{ message }}</p>{% endif %}
+  </div>
+</body>
+</html>

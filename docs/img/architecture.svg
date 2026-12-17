@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="760" viewBox="0 0 1250 760"
+ font-family="Segoe UI, Arial, sans-serif">
+<defs>
+ <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#4A4A4A"/></marker>
+ <marker id="arrs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#4A4A4A"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<rect x="20" y="40" width="230" height="92" rx="10" fill="#EEF6EC" stroke="#3E7B39" stroke-width="2"/>
+<text x="135.0" y="64" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Охранник</text>
+<text x="135.0" y="85" text-anchor="middle" font-size="12.5" fill="#333">смартфон с Telegram,</text>
+<text x="135.0" y="103" text-anchor="middle" font-size="12.5" fill="#333">камера, GPS</text>
+<rect x="20" y="200" width="230" height="92" rx="10" fill="#F7F7F7" stroke="#777" stroke-width="2"/>
+<text x="135.0" y="224" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Метки QR / NFC</text>
+<text x="135.0" y="245" text-anchor="middle" font-size="12.5" fill="#333">на точках обхода:</text>
+<text x="135.0" y="263" text-anchor="middle" font-size="12.5" fill="#333">t.me/&lt;бот&gt;?start=cp_&lt;код&gt;</text>
+<rect x="20" y="560" width="230" height="92" rx="10" fill="#EEF6EC" stroke="#3E7B39" stroke-width="2"/>
+<text x="135.0" y="584" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Руководитель,</text>
+<text x="135.0" y="605" text-anchor="middle" font-size="12.5" fill="#333">диспетчер, администратор</text>
+<text x="135.0" y="623" text-anchor="middle" font-size="12.5" fill="#333">(веб-браузер)</text>
+<rect x="320" y="40" width="220" height="92" rx="10" fill="#EAF3FB" stroke="#2E7BBF" stroke-width="2"/>
+<text x="430.0" y="64" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Telegram Bot API</text>
+<text x="430.0" y="85" text-anchor="middle" font-size="12.5" fill="#333">серверы Telegram</text>
+<text x="430.0" y="103" text-anchor="middle" font-size="12.5" fill="#333">(HTTPS)</text>
+<rect x="320" y="330" width="220" height="92" rx="10" fill="#EAF3FB" stroke="#2E7BBF" stroke-width="2"/>
+<text x="430.0" y="354" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Чат диспетчеров</text>
+<text x="430.0" y="375" text-anchor="middle" font-size="12.5" fill="#333">группа Telegram:</text>
+<text x="430.0" y="393" text-anchor="middle" font-size="12.5" fill="#333">тревоги, SOS, сводки</text>
+<rect x="600" y="20" width="630" height="720" rx="14" fill="#FAFBFD" stroke="#8796AE" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="915" y="46" text-anchor="middle" font-size="15" font-weight="700" fill="#4A5870">Сервер агентства (Python 3.11+, Windows или Linux)</text>
+<rect x="630" y="70" width="570" height="190" rx="10" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<text x="915.0" y="94" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Telegram-бот  (python -m bot, aiogram 3)</text>
+<rect x="650" y="110" width="170" height="130" rx="10" fill="#F3F7FC" stroke="#3B5B8C" stroke-width="2"/>
+<text x="735.0" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#13294B">guard</text>
+<text x="735.0" y="155" text-anchor="middle" font-size="12.5" fill="#333">сценарии охранника:</text>
+<text x="735.0" y="173" text-anchor="middle" font-size="12.5" fill="#333">смена, обход, SOS,</text>
+<text x="735.0" y="191" text-anchor="middle" font-size="12.5" fill="#333">происшествия</text>
+<rect x="830" y="110" width="170" height="130" rx="10" fill="#F3F7FC" stroke="#3B5B8C" stroke-width="2"/>
+<text x="915.0" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#13294B">watch</text>
+<text x="915.0" y="155" text-anchor="middle" font-size="12.5" fill="#333">фоновые проверки:</text>
+<text x="915.0" y="173" text-anchor="middle" font-size="12.5" fill="#333">бодрствование, обходы,</text>
+<text x="915.0" y="191" text-anchor="middle" font-size="12.5" fill="#333">удостоверения, сводка</text>
+<rect x="1010" y="110" width="170" height="130" rx="10" fill="#F3F7FC" stroke="#3B5B8C" stroke-width="2"/>
+<text x="1095.0" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#13294B">common, storage</text>
+<text x="1095.0" y="155" text-anchor="middle" font-size="12.5" fill="#333">помощники, отправка</text>
+<text x="1095.0" y="173" text-anchor="middle" font-size="12.5" fill="#333">диспетчеру; шаги</text>
+<text x="1095.0" y="191" text-anchor="middle" font-size="12.5" fill="#333">диалогов в БД</text>
+<rect x="630" y="300" width="270" height="120" rx="10" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<text x="765.0" y="324" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Веб-панель  (python -m web)</text>
+<text x="765.0" y="345" text-anchor="middle" font-size="12.5" fill="#333">FastAPI + Jinja2, uvicorn:</text>
+<text x="765.0" y="363" text-anchor="middle" font-size="12.5" fill="#333">карта, объекты, QR, охранники,</text>
+<text x="765.0" y="381" text-anchor="middle" font-size="12.5" fill="#333">журналы, происшествия, отчёты</text>
+<rect x="930" y="300" width="270" height="120" rx="10" fill="#FFFFFF" stroke="#3B5B8C" stroke-width="2"/>
+<text x="1065.0" y="324" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Отчёты  (reports/build.py)</text>
+<text x="1065.0" y="345" text-anchor="middle" font-size="12.5" fill="#333">отчёт клиенту, рейтинг,</text>
+<text x="1065.0" y="363" text-anchor="middle" font-size="12.5" fill="#333">утренняя сводка; PDF —</text>
+<text x="1065.0" y="381" text-anchor="middle" font-size="12.5" fill="#333">через Google Chrome (headless)</text>
+<rect x="630" y="470" width="570" height="74" rx="10" fill="#FFF8E8" stroke="#B8892B" stroke-width="2"/>
+<text x="915.0" y="494" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Общий слой shared/</text>
+<text x="915.0" y="515" text-anchor="middle" font-size="12.5" fill="#333">config.py — настройки .env · db.py — БД, время, расстояния · alerts.py — тревоги</text>
+<rect x="630" y="590" width="270" height="92" rx="10" fill="#FFF3E6" stroke="#C46A1B" stroke-width="2"/>
+<text x="765.0" y="614" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">База данных SQLite</text>
+<text x="765.0" y="635" text-anchor="middle" font-size="12.5" fill="#333">data/oxrana.db</text>
+<text x="765.0" y="653" text-anchor="middle" font-size="12.5" fill="#333">(режим WAL, 11 таблиц)</text>
+<rect x="930" y="590" width="270" height="92" rx="10" fill="#FFF3E6" stroke="#C46A1B" stroke-width="2"/>
+<text x="1065.0" y="614" text-anchor="middle" font-size="15" font-weight="700" fill="#13294B">Медиафайлы</text>
+<text x="1065.0" y="635" text-anchor="middle" font-size="12.5" fill="#333">data/media:</text>
+<text x="1065.0" y="653" text-anchor="middle" font-size="12.5" fill="#333">selfies/ (селфи), incidents/ (фото, видео, голос)</text>
+<text x="915" y="718" text-anchor="middle" font-size="12.5" fill="#555">Бот, панель и отчёты работают с одной БД; у каждого потока одно постоянное соединение.</text>
+<path d="M250,86 L320,86" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arrs)"/>
+<path d="M135,200 L135,132" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)"/><text x="145" y="172" text-anchor="start" font-size="12" fill="#1F3D6B" font-style="italic">камера открывает ссылку</text>
+<path d="M540,86 L630,86" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arrs)"/>
+<text x="569" y="76" text-anchor="middle" font-size="11.5" fill="#1F3D6B" font-style="italic">polling</text>
+<path d="M630,230 L430,230 L430,330" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)"/><text x="440" y="284" text-anchor="start" font-size="12" fill="#1F3D6B" font-style="italic">тревоги, медиа</text>
+<path d="M250,606 L605,606 L605,360 L630,360" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)"/><text x="270" y="596" text-anchor="start" font-size="12" fill="#1F3D6B" font-style="italic">HTTP, вход по паролю</text>
+<path d="M900,360 L930,360" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)"/>
+<path d="M765,420 L765,470" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arrs)"/>
+<path d="M1065,420 L1065,470" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arrs)"/>
+<path d="M1200,165 L1215,165 L1215,507 L1200,507" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arrs)"/>
+<path d="M765,544 L765,590" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arrs)"/>
+<path d="M1065,544 L1065,590" fill="none" stroke="#4A4A4A" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arrs)"/>
+</svg>

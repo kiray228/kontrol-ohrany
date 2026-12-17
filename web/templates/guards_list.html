@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge %}
+{% block title %}Охранники{% endblock %}
+{% block heading %}Охранники{% endblock %}
+{% block sub %}{{ stats.total }} активных · на смене {{ stats.on_shift }}{% endblock %}
+{% block actions %}
+<a class="btn btn-primary" href="/guards/new">{{ icon("plus") }}<span>Новый охранник</span></a>
+{% endblock %}
+{% block content %}
+{% if stats.unlinked or stats.license_soon %}
+<div class="chips">
+  {% if stats.unlinked %}<span class="chip chip-warn">Не привязали Telegram: {{ stats.unlinked }}</span>{% endif %}
+  {% if stats.license_soon %}<span class="chip chip-bad">Удостоверение истекает или просрочено: {{ stats.license_soon }}</span>{% endif %}
+</div>
+{% endif %}
+<section class="card card-flush">
+  {% if items %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr><th>ФИО</th><th>Telegram</th><th>Сейчас</th><th>Удостоверение</th><th>Основной объект</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for g in items %}
+      {% set lic_tone, lic_text = license_state(g.license_until) %}
+      <tr class="{{ 'row-inactive' if not g.active }}">
+        <td data-label="ФИО">
+          <a href="/guards/{{ g.id }}" class="strong">{{ g.full_name|wb }}</a>
+          {% if g.role == "senior" %} {{ badge("старший", "info") }}{% endif %}
+          {% if not g.active %} {{ badge("деактивирован", "off") }}{% endif %}
+          {% if g.phone %}<div class="muted small"><a href="tel:{{ g.phone }}">{{ g.phone }}</a></div>{% endif %}
+        </td>
+        <td data-label="Telegram">
+          {% if g.tg_user_id %}<span class="status status-green">{{ icon("check") }}{{ "@" ~ g.tg_username if g.tg_username else "привязан" }}</span>
+          {% else %}<span class="status status-yellow">не привязан</span>{% endif %}
+        </td>
+        <td data-label="Сейчас">
+          {% if g.shift_id %}<a href="/shifts/{{ g.shift_id }}" class="status status-green"><span class="dot dot-green"></span>на смене</a>
+            <div class="muted small">{{ g.shift_object }} · с {{ g.shift_started_at|short }}</div>
+          {% else %}<span class="muted">не на смене</span>
+            {% if g.last_shift_at %}<div class="muted small">последняя: {{ g.last_shift_at|date }}</div>{% endif %}
+          {% endif %}
+        </td>
+        <td data-label="Удостоверение"><span class="lic lic-{{ lic_tone }}">{{ lic_text }}</span></td>
+        <td data-label="Основной объект">{% if g.object_id %}<a href="/objects/{{ g.object_id }}">{{ g.object_name|wb }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="cell-actions"><a class="btn btn-ghost btn-sm" href="/guards/{{ g.id }}">Открыть</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <p>Охранников пока нет.</p>
+    <p><a class="btn btn-primary" href="/guards/new">{{ icon("plus") }}<span>Добавить охранника</span></a></p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

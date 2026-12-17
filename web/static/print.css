@@ -1,0 +1,70 @@
+/* Печать QR-карточек точек обхода: лист A4, 4 или 1 карточка на листе. */
+.print-body { background: #e8ebf0; margin: 0; }
+.print-toolbar {
+  position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 12px 20px; background: #fff; border-bottom: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.print-toolbar .back-link { margin: 0; }
+.print-toolbar-main { flex: 1; min-width: 180px; }
+.print-toolbar h1 { font-size: 17px; }
+.print-warning { margin: 14px 20px 0; }
+.print-body > .empty { margin: 30px auto; max-width: 520px; background: #fff; border-radius: 12px; }
+
+.sheets { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 20px; }
+.sheet {
+  width: 210mm; height: 297mm; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.14);
+  padding: 8mm; display: grid; gap: 0; overflow: hidden; color: #111;
+}
+.layout-4 .sheet { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.layout-1 .sheet { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+
+.qr-card {
+  border: 1px dashed #9aa3af; display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 7mm 6mm 5mm; min-width: 0; min-height: 0; break-inside: avoid; position: relative; overflow: hidden;
+}
+.qr-card > * { flex: none; max-width: 100%; }
+/* Длинные названия: меньше шрифт и не больше N строк, чтобы QR не сжимался и не уходил за линию отреза. */
+.qr-object, .qr-name { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.qr-object { -webkit-line-clamp: 2; }
+.qr-name { -webkit-line-clamp: 3; }
+.qr-name.qr-name-long { font-size: 15pt; }
+.qr-name.qr-name-xlong { font-size: 12pt; }
+.layout-4 .qr-card:nth-child(odd) { border-right: 0; }
+.layout-4 .qr-card:nth-child(-n+2) { border-bottom: 0; }
+.qr-card-top { width: 100%; display: flex; justify-content: space-between; font-size: 9pt; color: #555; text-transform: uppercase; letter-spacing: .6px; }
+.qr-num { font-weight: 700; color: #1b47b3; }
+.qr-object { margin-top: 4mm; font-size: 12pt; color: #333; font-weight: 600; }
+.qr-name { margin-top: 1.5mm; font-size: 19pt; font-weight: 800; line-height: 1.15; color: #000; }
+.qr-code { margin: 5mm auto 3mm; width: 66mm; height: 66mm; }
+.qr-code .qr { width: 100%; height: 100%; }
+.qr-cta { font-size: 14pt; font-weight: 700; display: flex; align-items: center; gap: 2mm; }
+.qr-cta::before { content: "📷"; font-size: 13pt; }
+.qr-help { font-size: 9.5pt; color: #444; margin-top: 1mm; max-width: 78mm; }
+.qr-foot { margin-top: auto; font-size: 8pt; color: #888; letter-spacing: 1px; }
+
+.layout-1 .qr-card { border: 2px solid #1b2330; border-radius: 6mm; padding: 14mm 12mm 10mm; }
+.layout-1 .qr-card-top { font-size: 11pt; }
+.layout-1 .qr-object { font-size: 18pt; margin-top: 10mm; }
+.layout-1 .qr-name { font-size: 34pt; margin-top: 3mm; }
+.layout-1 .qr-name.qr-name-long { font-size: 26pt; }
+.layout-1 .qr-name.qr-name-xlong { font-size: 20pt; }
+.layout-1 .qr-code { width: 140mm; height: 140mm; margin: 10mm auto 6mm; }
+.layout-1 .qr-cta { font-size: 24pt; }
+.layout-1 .qr-cta::before { font-size: 22pt; }
+.layout-1 .qr-help { font-size: 13pt; max-width: 140mm; margin-top: 2mm; }
+.layout-1 .qr-foot { font-size: 10pt; }
+
+@media screen and (max-width: 860px) {
+  .sheets { padding: 10px; align-items: flex-start; overflow-x: auto; }
+  .sheet { zoom: .45; }
+}
+
+@page { size: A4 portrait; margin: 0; }
+@media print {
+  .no-print { display: none !important; }
+  .print-body { background: #fff; }
+  .sheets { display: block; padding: 0; }
+  .sheet { box-shadow: none; margin: 0; page-break-after: always; break-after: page; zoom: 1; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

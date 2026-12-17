@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge %}
+{% block title %}Объекты{% endblock %}
+{% block heading %}Объекты{% endblock %}
+{% block sub %}{{ items|selectattr("active")|list|length }} под договором · точки обхода и QR-коды{% endblock %}
+{% block actions %}
+<a class="btn btn-primary" href="/objects/new">{{ icon("plus") }}<span>Новый объект</span></a>
+{% endblock %}
+{% block content %}
+{% if not settings.bot_username %}
+<div class="flash flash-warn">Имя бота не задано (<code>BOT_USERNAME</code> в файле <code>.env</code>). QR-коды точек будут вести на заглушку и не откроют бота — заполните перед печатью.</div>
+{% endif %}
+<section class="card card-flush">
+  {% if items %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Объект</th>
+        <th>Клиент</th>
+        <th>Охрана сейчас</th>
+        <th>Точки обхода</th>
+        <th>Обход</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for o in items %}
+      <tr class="{{ 'row-inactive' if not o.active }}">
+        <td data-label="Объект">
+          <a href="/objects/{{ o.id }}" class="strong">{{ o.name|wb }}</a>
+          {% if not o.active %} {{ badge("не охраняется", "off") }}{% endif %}
+          <div class="muted small">{{ o.address|wb or "адрес не указан" }}</div>
+        </td>
+        <td data-label="Клиент">
+          {{ o.client_name|wb or "—" }}
+          {% if o.client_contact %}<div class="muted small">{{ o.client_contact|wb }}</div>{% endif %}
+        </td>
+        <td data-label="Охрана сейчас">
+          {% if o.on_duty %}<span class="status status-green"><span class="dot dot-green"></span>{{ o.on_duty|wb }}</span>
+          {% else %}<span class="status status-grey"><span class="dot dot-grey"></span>нет смены</span>{% endif %}
+          {% if o.open_incidents %}<div><a class="small text-bad" href="/incidents?object_id={{ o.id }}&status=open">Открытых происшествий: {{ o.open_incidents }}</a></div>{% endif %}
+        </td>
+        <td data-label="Точки обхода">
+          {{ o.cp_active }}{% if o.cp_total != o.cp_active %} <span class="muted small">(+{{ o.cp_total - o.cp_active }} выкл.)</span>{% endif %}
+          {% if o.lat is none %}<div class="small text-warn">нет координат</div>{% endif %}
+        </td>
+        <td data-label="Обход">раз в {{ o.round_interval_min|minutes }}<div class="muted small">радиус {{ o.radius_m }} м</div></td>
+        <td class="cell-actions">
+          <a class="btn btn-ghost btn-sm" href="/objects/{{ o.id }}">Открыть</a>
+          {% if o.cp_active %}<a class="btn btn-ghost btn-sm" href="/objects/{{ o.id }}/qr" title="Печать QR-кодов">{{ icon("qr") }}</a>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <p>Объектов пока нет.</p>
+    <p><a class="btn btn-primary" href="/objects/new">{{ icon("plus") }}<span>Добавить первый объект</span></a></p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

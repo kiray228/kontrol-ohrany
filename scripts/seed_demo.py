@@ -224,8 +224,8 @@ SELFIE_COLORS = [
     (184, 134, 11), (170, 60, 90), (70, 110, 70), (90, 90, 160), (150, 100, 50),
 ]
 
-TABLES_DELETE_ORDER = ("alerts", "awake_checks", "incidents", "checkpoint_scans",
-                       "shifts", "checkpoints", "guards", "objects")
+TABLES_DELETE_ORDER = ("incident_events", "dispatch_outbox", "alerts", "awake_checks", "incidents",
+                       "checkpoint_scans", "shifts", "checkpoints", "guards", "objects", "fsm_state")
 
 QUIET_HOURS = 26          # в последние сутки (с запасом) никаких аномалий, кроме сценария A/B/C/D
 SHIFT_ALERT_HOURS = 48    # shift_started / shift_ended только за последние 2 суток

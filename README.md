@@ -81,6 +81,14 @@
 
 Резервная копия вручную, в том числе на Windows: `python -m scripts.backup_db --dir backups --keep 14`.
 
+Очистка тестовых данных перед настоящей работой: остановите бота и панель, затем `python -m scripts.reset_data --yes`. Без `--yes` команда только покажет, что будет удалено. Перед удалением она сохраняет копию базы и фотографий в `backups/`; настройки `.env` не трогает. На сервере:
+
+```
+sudo systemctl stop kontrol-ohrany-bot kontrol-ohrany-web
+sudo -u ohrana /srv/kontrol-ohrany/venv/bin/python -m scripts.reset_data --yes --backup-dir /srv/kontrol-ohrany/backups
+sudo systemctl start kontrol-ohrany-bot kontrol-ohrany-web
+```
+
 ## Проверка
 
 - **Автотесты.** Все тесты запускаются командой `.venv\Scripts\python.exe -m scripts.run_tests`. На GitHub они прогоняются при каждом изменении (вкладка Actions).

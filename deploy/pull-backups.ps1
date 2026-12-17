@@ -59,7 +59,8 @@ $since = 0
 if (Test-Path $stateFile) { $since = [int64]((Get-Content $stateFile -Raw).Trim()) }
 $incoming = Join-Path $Dest "incoming"
 try {
-    $remote = (& ssh @opts $Server "sudo bash $AppDir/app/deploy/export-backup.sh $since" | Select-Object -Last 1)
+    # -n: ssh не читает ввод (в скрытом окне Планировщика он иначе ждёт его бесконечно)
+    $remote = (& ssh -n @opts $Server "sudo bash $AppDir/app/deploy/export-backup.sh $since" | Select-Object -Last 1)
     if ($LASTEXITCODE -ne 0 -or -not $remote) { throw "сервер не подготовил архив (код $LASTEXITCODE)" }
     $remote = $remote.Trim()
 
@@ -68,7 +69,7 @@ try {
     $archive = Join-Path $incoming "export.tar"
     & scp @opts -q "${Server}:$remote" $archive
     $scpCode = $LASTEXITCODE
-    & ssh @opts $Server "rm -f '$remote'"
+    & ssh -n @opts $Server "rm -f '$remote'"
     if ($scpCode -ne 0) { throw "не удалось скачать архив (код $scpCode)" }
 
     & tar.exe -xf $archive -C $incoming

@@ -142,6 +142,47 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.client.get("/guards", follow_redirects=False).status_code, 303)
 
 
+class HealthTests(unittest.TestCase):
+    """/health открыт без входа: 200, когда бот подаёт сигнал, иначе 503."""
+
+    @classmethod
+    def setUpClass(cls):
+        fresh_db()
+
+    def setUp(self):
+        from shared import health
+        self.health = health
+        health.heartbeat_path().unlink(missing_ok=True)
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.health.heartbeat_path().unlink(missing_ok=True)
+
+    def test_no_bot_signal_is_503_without_login(self):
+        r = self.client.get("/health")
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.json()["bot"], "нет сигнала")
+        self.assertEqual(r.json()["db"], "ok")
+        self.assertEqual(r.headers.get("cache-control"), "no-store")
+
+    def test_fresh_signal_is_200(self):
+        self.health.beat()
+        r = self.client.get("/health")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["bot"], "ok")
+        self.assertLessEqual(r.json()["bot_seen_sec"], 5)
+        self.assertEqual(self.client.head("/health").status_code, 200)
+
+    def test_old_signal_is_503(self):
+        import time
+        self.health.beat(time.time() - self.health.stale_after_sec() - 5)
+        self.assertEqual(self.client.get("/health").status_code, 503)
+
+    def test_does_not_leak_data(self):
+        self.health.beat()
+        self.assertEqual(set(self.client.get("/health").json()), {"panel", "db", "bot", "bot_seen_sec"})
+
+
 class PagesTests(WebTestCase):
     def test_all_pages_ok(self):
         d = self.data

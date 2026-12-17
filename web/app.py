@@ -14,10 +14,10 @@ from shared.config import settings
 from shared.db import init_db
 
 from .common import STATIC_DIR, is_authenticated, render, session_ok
-from .pages import auth, guards, incidents, media, now, objects, reports, shifts
+from .pages import auth, guards, health, incidents, media, now, objects, reports, shifts
 from .security import SESSION_MAX_AGE, https_only, unsafe_file_path
 
-PUBLIC_PATHS = ("/login", "/favicon.ico")
+PUBLIC_PATHS = ("/login", "/favicon.ico", "/health")  # /health — для внешней проверки доступности
 PUBLIC_PREFIXES = ("/static/",)
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 FRAMEABLE_PATHS = ("/reports/view",)  # отчёт показывается во iframe на /reports той же панели
@@ -172,7 +172,7 @@ settings.media_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/media", SafeStaticFiles(directory=settings.media_dir, check_dir=False,
                                     cache_control="private, max-age=3600"), name="media")
 
-for module in (auth, now, objects, guards, shifts, incidents, reports, media):
+for module in (auth, now, objects, guards, shifts, incidents, reports, media, health):
     app.include_router(module.router)
 
 

@@ -14,6 +14,7 @@ from unittest import mock
 
 from bot import watch
 from bot import watch_service as svc
+from shared import health
 from shared.db import execute
 from shared.db import rows as base_rows
 
@@ -282,6 +283,15 @@ class RunBackgroundTests(NightBase):
         self.assertEqual(len(self.alerts("awake_missed")), 1)
         self.assertEqual(len(self.alerts("round_missed")), 1)
         self.assertEqual(len(self.bot.to_dispatcher()), 2)
+
+    async def test_loop_writes_heartbeat_even_after_errors(self):
+        """Сигнал жизни для /health пишется после каждого прохода, даже неудачного."""
+        health.heartbeat_path().unlink(missing_ok=True)
+        self.assertFalse(health.bot_alive())
+        tick = mock.AsyncMock(side_effect=RuntimeError("сбой"))
+        with mock.patch.object(watch.Watcher, "tick", tick), self.assertLogs("bot.watch", level="ERROR"):
+            await self.run_loop(["2026-12-16 22:00"])
+        self.assertTrue(health.bot_alive())
 
     async def test_loop_survives_errors(self):
         tick = mock.AsyncMock(side_effect=[RuntimeError("сбой"), None, RuntimeError("ещё сбой"), None])

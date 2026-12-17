@@ -1,0 +1,44 @@
+name: Доступность
+
+# Каждые 15 минут проверяет, что рабочая установка отвечает: веб-панель открывается, база
+# доступна и бот подаёт сигнал жизни (адрес /health панели). Если три попытки подряд не прошли,
+# запуск завершается ошибкой и GitHub присылает письмо владельцу репозитория.
+#
+# Включается секретом репозитория HEALTH_URL — адрес панели, например https://ohrana.example.kz
+# (Settings → Secrets and variables → Actions). Секрет, а не переменная: адрес не попадает
+# в публичные журналы запусков. Без секрета проверка ничего не делает.
+#
+# GitHub отключает расписание в репозитории, где 60 дней не было изменений: тогда включите
+# проверку снова на вкладке Actions (кнопка Enable workflow).
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Панель и бот отвечают
+        env:
+          HEALTH_URL: ${{ secrets.HEALTH_URL }}
+        run: |
+          if [ -z "$HEALTH_URL" ]; then
+            echo "Секрет HEALTH_URL не задан — проверка выключена."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            code=$(curl -sS --max-time 20 -o body.json -w '%{http_code}' "${HEALTH_URL%/}/health" || echo 000)
+            echo "Попытка $attempt: HTTP $code $(cat body.json 2>/dev/null)"
+            if [ "$code" = "200" ]; then
+              echo "Панель и бот работают."
+              exit 0
+            fi
+            [ "$attempt" = 3 ] || sleep 60
+          done
+          echo "::error::Рабочая установка не отвечает или бот не подаёт сигнал (HTTP $code)."
+          exit 1

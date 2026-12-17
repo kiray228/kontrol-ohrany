@@ -103,6 +103,9 @@ class Settings:
     allow_demo_commands: bool
     chrome_path: str
     demo_center: tuple[float, float]
+    # Где работает бот этой установки, если не здесь (например, «на сервере https://…»).
+    # Задано — python -m bot здесь не запускается: два бота с одним токеном мешают друг другу.
+    bot_elsewhere: str = ""
 
 
 settings = Settings(
@@ -128,6 +131,7 @@ settings = Settings(
     allow_demo_commands=_str("ALLOW_DEMO_COMMANDS", "0").lower() in ("1", "true", "yes", "on"),
     chrome_path=_str("CHROME_PATH", "C:/Program Files/Google/Chrome/Application/chrome.exe"),
     demo_center=(_float("DEMO_CENTER_LAT", 43.2380), _float("DEMO_CENTER_LON", 76.9450)),
+    bot_elsewhere=_str("BOT_ELSEWHERE"),
 )
 
 

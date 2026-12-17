@@ -65,11 +65,17 @@ def demo() -> None:
 
 
 BOT_CANNOT_START = 3
+BOT_RUNS_ELSEWHERE = 4
 
 
 def check() -> int:
     from shared.config import settings
     problems, fatal = [], False
+    if settings.bot_elsewhere:
+        print(f"Бот этой установки работает в другом месте: {settings.bot_elsewhere}.")
+        print("Здесь запускается только веб-панель (строка BOT_ELSEWHERE в .env).")
+        print(f"Веб-панель: {panel_url()}")
+        return BOT_RUNS_ELSEWHERE
     if not settings.bot_token:
         problems.append("BOT_TOKEN пуст: создайте бота в @BotFather и впишите токен в .env")
         fatal = True

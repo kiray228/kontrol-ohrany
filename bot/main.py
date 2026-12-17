@@ -109,6 +109,10 @@ def single_instance_lock():
 async def main(extra_tasks=()) -> None:
     """extra_tasks — фабрики корутин вида f(bot, dp), запускаемых рядом с ботом (для отладки)."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if settings.bot_elsewhere:
+        raise SystemExit(f"Бот этой установки работает в другом месте ({settings.bot_elsewhere}). "
+                         "Здесь его запускать не нужно: два бота с одним токеном мешают друг другу. "
+                         "Чтобы бот работал здесь, удалите строку BOT_ELSEWHERE из .env.")
     if not settings.bot_token:
         raise SystemExit("Заполните BOT_TOKEN в файле .env (токен выдаёт @BotFather).")
     try:

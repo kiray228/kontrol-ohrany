@@ -26,6 +26,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from bot import common
 from bot import watch_service as svc
 from bot.common import guard_by_tg
+from shared import health
 from shared.config import Settings, settings
 from shared.db import parse
 
@@ -334,6 +335,7 @@ async def run_background(bot: Bot) -> None:
             await watcher.tick(_now())
         except Exception:  # noqa: BLE001
             log.exception("Сбой фоновых проверок")
+        health.beat()  # сигнал жизни для /health веб-панели
         await _sleep(tick)
 
 

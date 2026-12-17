@@ -9,7 +9,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
+# Автотесты (scripts/run_tests.py) ставят OXRANA_NO_DOTENV=1: настройки рабочей установки
+# (путь к базе, токен, WEB_HTTPS) не должны попадать в тесты.
+if os.environ.get("OXRANA_NO_DOTENV") != "1":
+    load_dotenv(ROOT / ".env")
 
 # Часовой пояс. Время в базе хранится как местное время сервера, поэтому на сервере
 # с другим поясом (обычно UTC) задайте в .env TZ=Asia/Almaty. На Windows не действует:

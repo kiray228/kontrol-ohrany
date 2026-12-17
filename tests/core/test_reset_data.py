@@ -8,12 +8,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("DB_PATH", os.path.join(tempfile.mkdtemp(prefix="oxrana_core_"), "t.db"))
-os.environ.setdefault("MEDIA_DIR", os.path.join(os.path.dirname(os.environ["DB_PATH"]), "media"))
+os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="oxrana_core_"), "t.db")
+os.environ["MEDIA_DIR"] = os.path.join(os.path.dirname(os.environ["DB_PATH"]), "media")
 
 from scripts import reset_data, seed_demo  # noqa: E402
 from shared.config import settings  # noqa: E402
 from shared.db import get_conn, init_db, now  # noqa: E402
+
+
+def setUpModule() -> None:
+    """Тесты пересоздают и стирают базу: работать можно только во временной папке."""
+    tmp = Path(tempfile.gettempdir()).resolve()
+    for path in (Path(settings.db_path), Path(settings.media_dir)):
+        if tmp not in path.resolve().parents:
+            raise RuntimeError(f"Тесты очистки отказались работать: {path} не во временной папке.")
 
 
 def quiet(fn, *args):

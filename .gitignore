@@ -25,3 +25,7 @@ docs/zip/
 *.log
 *.web-sessions.json
 .claude/
+
+# Видео и презентация для обучения — в GitHub Releases (obuchenie-v1), в репозитории только README
+docs/обучение/*
+!docs/обучение/README.md

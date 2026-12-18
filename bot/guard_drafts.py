@@ -77,12 +77,19 @@ def _swap(r: dict, state: str | None, data: dict[str, Any], now: datetime) -> bo
     return cur.rowcount == 1
 
 
-def _restore_draft(r: dict, data: dict[str, Any], pending: dict[str, Any], g: dict) -> bool:
+def _last_incident_id() -> int:
+    return int(rows("SELECT COALESCE(MAX(id), 0) AS m FROM incidents")[0]["m"])
+
+
+def _restore_draft(r: dict, data: dict[str, Any], pending: dict[str, Any], g: dict, before_id: int) -> bool:
     """Сохранение черновика упало. Если происшествие не записалось (например, база была занята),
     возвращаем черновик на место — следующий проход повторит, но не больше AUTOSEND_TRIES раз.
-    Возвращает False, если попытки кончились и черновик пропал."""
-    if rows("SELECT id FROM incidents WHERE guard_id = ? AND created_at = ? AND kind = ?",
-            (g["id"], r["updated_at"], data["kind"])):
+    Возвращает False, если попытки кончились и черновик пропал.
+
+    «Записалось ли» смотрим только среди записей, появившихся после начала попытки (id > before_id):
+    по времени и виду не отличить другое происшествие того же охранника, созданное в ту же секунду."""
+    if rows("SELECT id FROM incidents WHERE guard_id = ? AND id > ? AND kind = ?",
+            (g["id"], before_id, data["kind"])):
         return True
     tries = int(data.get("autosend_tries") or 0) + 1
     marker = json.dumps(pending, ensure_ascii=False)
@@ -110,10 +117,11 @@ async def autosend_draft(bot: Bot, r: dict, data: dict[str, Any], chat_id: int, 
     pending = {"done": "⏳ Происшествие уже отправляется диспетчеру.", "done_at": fmt(now)}
     if not _swap(r, None, pending, now):
         return False
+    before_id = _last_incident_id()
     try:
         inc, delivered = await guard.save_incident(bot, chat_id, g, data, None, at=r["updated_at"])
     except Exception:
-        if not _restore_draft(r, data, pending, g):
+        if not _restore_draft(r, data, pending, g, before_id):
             await guard.send_to_user(bot, chat_id, T.DRAFT_SAVE_FAILED, reply_markup=guard.menu_for(g))
         raise
     done = (f"✅ Происшествие №{inc['id']} уже передано диспетчеру." if delivered

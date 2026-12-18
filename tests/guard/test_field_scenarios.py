@@ -484,6 +484,26 @@ class DraftAutosendTests(DraftsBase):
         self.assertEqual(self.last_text(), T.NO_STEP)
         self.assertEqual(len(self.incidents()), 1)
 
+    async def test_same_second_incident_is_not_mistaken_for_saved_draft(self) -> None:
+        """На быстром сервере прошлое происшествие того же вида могло быть создано в ту же секунду,
+        что и черновик: проверка «уже сохранено?» по времени и виду находила его, черновик
+        пропадал без сообщения охраннику. Теперь смотрим только записи, созданные после попытки."""
+        from unittest import mock
+        import sqlite3
+        await self.open_shift_via_bot()
+        await self.incident_until_location(text="Первое")
+        self.age_steps(6)
+        self.assertEqual(await self.run_drafts(), 1)
+        first_at = self.incidents()[0]["created_at"]
+        await self.incident_until_location(text="Второе")
+        S.execute("UPDATE fsm_state SET updated_at = ? WHERE state IS NOT NULL", (first_at,))   # та же секунда
+        broken = mock.patch.object(svc, "create_incident", side_effect=sqlite3.OperationalError("database is locked"))
+        with broken:
+            for _ in range(guard_drafts.AUTOSEND_TRIES):
+                await self.run_drafts()
+        self.assertEqual(self.last_text(), T.DRAFT_SAVE_FAILED)
+        self.assertEqual([i["text"] for i in self.incidents()], ["Первое"])
+
     async def test_other_steps_and_keys_ignored(self) -> None:
         await self.send(T.BTN_INCIDENT)
         await self.click("g:inc:theft")                                     # описания ещё нет

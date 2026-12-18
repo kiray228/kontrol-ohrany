@@ -742,6 +742,14 @@ html.ox-map-lock, html.ox-map-lock body { overflow: hidden; }
 .add-cp-btns { display: flex; gap: 6px; align-items: center; }
 .add-cp-btns .icon-btn { width: 40px; height: 40px; border: 1px solid var(--border-strong); background: var(--surface); }
 .add-cp p { margin: 10px 0 0; }
+/* Узкая колонка формы (окно 901–1439 px): широта и долгота друг под другом,
+   иначе кнопки точки уходят в горизонтальную прокрутку. */
+@media (min-width: 901px) and (max-width: 1439px) {
+  .table-cp th { white-space: normal; }
+  .table-cp .cell-coords { white-space: normal; }
+  .table-cp .cell-coords .input-coord { display: block; width: 116px; }
+  .table-cp .cell-coords .input-coord + .input-coord { margin: 6px 0 0; }
+}
 
 /* ================= охранник ================= */
 .invite-box { text-align: center; }
@@ -944,7 +952,12 @@ html.ox-map-lock, html.ox-map-lock body { overflow: hidden; }
   .split-side .sticky { position: static; }
   .map-obj { height: 380px; }
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  /* карточка объекта и охранника: на узком экране порядок блоков другой (карта — сразу после формы) */
+}
+/* Карточка объекта и охранника: в одну колонку уже с 1279 px — рядом с картой таблице точек
+   обхода не хватает ширины. Порядок блоков другой: карта — сразу после формы. */
+@media (max-width: 1279px) {
+  .split-reorder { grid-template-columns: minmax(0, 1fr); }
+  .split-reorder .split-side .sticky { position: static; }
   .split-reorder .split-main { display: contents; }
   .split-reorder .split-side { display: contents; }
   .split-reorder .ord-1 { order: 1; }

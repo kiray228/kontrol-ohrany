@@ -411,7 +411,7 @@ async def incident_action(cb: CallbackQuery, bot: Bot) -> None:
     by = who(cb.from_user)
     inc, result = svc.set_incident_status(incident_id, action, by, by_tg_user_id=cb.from_user.id)
     if inc is None:
-        await answer_cb(cb, "Происшествие не найдено (возможно, удалено в веб-панели).", show_alert=True)
+        await answer_cb(cb, "Происшествие не найдено: возможно, данные очищены. Подробности — в веб-панели.", show_alert=True)
         await _refresh_markup(cb, None)      # кнопки, которые никуда не ведут, убираем
         return
     # Карточка всегда перестраивается из БД: статус и полная история нажатий.

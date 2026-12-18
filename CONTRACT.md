@@ -54,8 +54,8 @@
 - **Точка без координат.** Если у точки нет `lat/lon`, отметка сверяется с координатами объекта и его `radius_m`. Если координат нет и у объекта, отметка остаётся `verified=0` без тревоги.
 - **Проверки бодрствования.** Статусы: `pending`, `ok`, `missed`, `cancelled`. `cancelled` ставит бот при сдаче смены, если на проверку не успели ответить. Это **не** пропуск: в отчётах и рейтинге не считается ни как ok, ни как missed.
 - **Тревоги.** `shared.alerts.add_alert(kind, text, object_id=, guard_id=, shift_id=, ref_id=)`. Типы и важность — в `shared/alerts.py`. Сообщение в чат диспетчеров отправляет `bot.common.to_dispatcher()`. Каждая тревога пишется в БД **и** уходит диспетчеру.
-- **Очередь сообщений диспетчеру** (`dispatch_outbox`). Фоновый контроль (`bot/watch.py`: пропущенные проверки и обходы, удостоверения, утренняя сводка) шлёт диспетчеру через `watch.notify_dispatcher()`. Если чат недоступен (5xx, таймаут, бота убрали из группы), сообщение ложится в `dispatch_outbox` со статусом `pending`. Каждый тик бот досылает очередь по порядку с пометкой «(доставлено с задержкой, событие в HH:MM)». Через сутки неотправленное получает статус `expired`. Если Telegram отверг сам текст (разметка, длина), запись получает статус `failed` и не повторяется. Поля: `created_at` (время события), `text` (HTML), `status` (`pending | sent | expired | failed`), `attempts`, `last_error`, `sent_at`. Пишет и читает таблицу только бот; панель при желании может показывать `pending`/`expired` как «не доставлено в чат». SOS и происшествия идут через `to_dispatcher()` напрямую и в очередь не попадают.
-- **Помощники бота** (`bot/common.py`): `guard_by_tg(tg_user_id)`, `active_shift(guard_id)`, `save_media`, `to_dispatcher`, `location_to_dispatcher`.
+- **Очередь сообщений диспетчеру** (`dispatch_outbox`). Фоновый контроль (`bot/watch.py`: пропущенные проверки и обходы, удостоверения, утренняя сводка) шлёт диспетчеру через `watch.notify_dispatcher()`. Сценарии охранника (`bot/guard.py`: заступление, сдача смены, точка отмечена не на месте) шлют через `guard.notify_dispatcher()`: если сразу не ушло, текст (с геолокацией в виде ссылки на карту) ставится в ту же очередь через `watch_service.outbox_add()`. Если чат недоступен (5xx, таймаут, бота убрали из группы), сообщение ложится в `dispatch_outbox` со статусом `pending`. Каждый тик бот досылает очередь по порядку с пометкой «(доставлено с задержкой, событие в HH:MM)». Через сутки неотправленное получает статус `expired`. Если Telegram отверг сам текст (разметка, длина), запись получает статус `failed` и не повторяется. Поля: `created_at` (время события), `text` (HTML), `status` (`pending | sent | expired | failed`), `attempts`, `last_error`, `sent_at`. Пишет и читает таблицу только бот; панель при желании может показывать `pending`/`expired` как «не доставлено в чат». SOS и происшествия идут через `to_dispatcher()` напрямую и в очередь не попадают: при недоставке охраннику сразу говорят позвонить диспетчеру.
+- **Помощники бота** (`bot/common.py`): `guard_by_tg(tg_user_id)`, `active_shift(guard_id)`, `save_media`, `to_dispatcher`, `location_to_dispatcher`, `call_dispatcher(bot, send, …)`. Если группа диспетчеров стала супергруппой (`TelegramMigrateToChat`), `follow_migration()` меняет номер чата в памяти, а `notice_migration()` один раз за запуск просит в группе обновить `DISPATCHER_CHAT_ID`. `to_dispatcher` и `location_to_dispatcher` уже работают через `call_dispatcher`; фоновый контроль (`watch.py`) обрабатывает переход сам через `follow_migration`.
 - **Настройки** — `from shared.config import settings` (см. `.env.example`).
 
 ## Интерфейсы между модулями
@@ -65,7 +65,8 @@
 - `bot/watch.py` экспортирует `router: aiogram.Router` и `async def run_background(bot) -> None`.
 - Роутер `watch` подключается **первым**. В нём только callback'и с префиксом `awake:` и команда `/awake_now`. Роутер `guard` не должен перехватывать callback'и `awake:*`.
 - Префиксы callback_data: `awake:` — watch; `g:` — guard; `inc:` — кнопки диспетчера по происшествиям (guard).
-- Состояния FSM (MemoryStorage) — внутри guard.
+- Состояния FSM хранятся в базе: `bot/storage.py` (`SQLiteStorage`, таблица `fsm_state`), сами состояния объявлены в guard.
+- `bot/guard_drafts.py` — брошенные шаги охранника: `process_stale_steps(bot, now)` вызывает шаг фонового цикла «незавершённые шаги охранников». Черновик происшествия без ответа 5 минут отправляется диспетчеру сам, на шагах заступления и сдачи смены — одно напоминание. Запись в `fsm_state` меняется только условным `UPDATE` по прежним значениям, чтобы не столкнуться с ответом охранника.
 
 ### Отчёты (`reports/build.py`)
 Сигнатуры уже лежат в файле как заглушки, их нужно реализовать:
@@ -73,7 +74,10 @@
 - `build_report_html(object_id, date_from, date_to) -> str` — полный самодостаточный HTML, готовый к печати A4
 - `guard_rating(date_from, date_to) -> list[dict]` — в каждом элементе есть ключи `guard_id`, `full_name`, `score` (0–100) и составляющие оценки
 - `daily_digest_text(day) -> str` — Telegram HTML
+- `build_rating_html(date_from, date_to) -> str` — печатный рейтинг охранников (самодостаточный HTML A4)
 - `render_pdf(html, out_path) -> Path` — через Chrome headless
+
+Внутри: `reports/style.py` — общее оформление для печати (шапка, колонтитулы, таблицы), `reports/html_report.py` — отчёт клиенту, `reports/rating_report.py` — печатный рейтинг, `reports/common.py` — период (`make_period`: годы 1970–2999, не длиннее 101 года) и проценты без ложных 0 % и 100 %.
 
 Веб-панель импортирует их **лениво** (внутри обработчика). Если модуль ещё не готов (`NotImplementedError` или `ImportError`), панель показывает «Отчёты пока недоступны».
 
@@ -81,3 +85,5 @@
 - Запуск: `python -m web` (файл `web/__main__.py`). Приложение — `web.app:app` (FastAPI), порт `settings.web_port`.
 - Вход по паролю `settings.admin_password`, сессия через cookie.
 - Медиа отдаются по `/media/<путь>` из `settings.media_dir`.
+- Карта — Leaflet 1.9.4 из `web/static/vendor/leaflet` (подключается с `integrity`; в `.gitattributes` папка помечена `-text`, чтобы Git не менял байты). Общий код карт — `web/static/map.js` (`OxMap.base`): слои «Схема» (OpenStreetMap) и «Спутник» (Esri World Imagery), развернуть на весь экран, масштабная линейка. Подложки запрашиваются с `referrerPolicy: strict-origin-when-cross-origin`, иначе OpenStreetMap отвечает «Access blocked».
+- Отчёты: `/reports/view`, `/reports/pdf` — отчёт клиенту; `/reports/rating/view`, `/reports/rating/pdf` — печатный рейтинг охранников.

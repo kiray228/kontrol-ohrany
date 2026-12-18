@@ -1110,3 +1110,44 @@ class VerifiedRoundsTests(WebTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MapAssetsTests(WebTestCase):
+    """Карта: Leaflet с нашего сервера (без внешнего CDN), подложка через map.js.
+
+    Серверы OpenStreetMap без заголовка Referer отдают вместо карты картинку «Access blocked»,
+    а панель шлёт Referrer-Policy: same-origin. Поэтому у картинок карты своя политика
+    strict-origin-when-cross-origin — она задана в map.js.
+    """
+
+    def test_map_pages_use_local_leaflet(self):
+        oid = row("SELECT id FROM objects ORDER BY id LIMIT 1")["id"]
+        sid = row("SELECT id FROM shifts ORDER BY id LIMIT 1")["id"]
+        for path in ("/", f"/objects/{oid}", f"/shifts/{sid}"):
+            with self.subTest(path=path):
+                html = self.client.get(path).text
+                self.assertIn("/static/vendor/leaflet/leaflet.js", html)
+                self.assertIn("/static/vendor/leaflet/leaflet.css", html)
+                self.assertIn("/static/map.js", html)
+                self.assertNotIn("unpkg.com", html)
+
+    def test_vendor_files_served_and_match_integrity(self):
+        import base64
+        import hashlib
+        html = self.client.get("/").text
+        for name in ("leaflet.js", "leaflet.css"):
+            with self.subTest(name=name):
+                r = self.client.get(f"/static/vendor/leaflet/{name}")
+                self.assertEqual(r.status_code, 200)
+                sri = "sha256-" + base64.b64encode(hashlib.sha256(r.content).digest()).decode()
+                self.assertIn(f'integrity="{sri}"', html)
+        self.assertEqual(self.client.get("/static/vendor/leaflet/images/layers.png").status_code, 200)
+
+    def test_tiles_send_origin_referrer(self):
+        js = self.client.get("/static/map.js").text
+        self.assertIn('"strict-origin-when-cross-origin"', js)
+        self.assertIn("referrerPolicy: REFERRER", js)
+        self.assertNotIn("{s}.tile.openstreetmap.org", js)
+        for name in ("now.js", "objects.js", "shift.js"):
+            with self.subTest(name=name):
+                self.assertIn("OxMap.base(map)", self.client.get(f"/static/{name}").text)

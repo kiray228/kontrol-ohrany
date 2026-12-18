@@ -7,3 +7,5 @@
 *.docx binary
 *.pdf binary
 *.png binary
+# Сторонние файлы как есть: их контрольные суммы (integrity) проверяет браузер
+web/static/vendor/** -text

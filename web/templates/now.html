@@ -2,7 +2,7 @@
 {% from "_macros.html" import icon %}
 {% block title %}Сейчас{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=">
 {% endblock %}
 {% block heading %}Сейчас{% endblock %}
 {% block sub %}Обновлено в <span id="updated-at">{{ snap.generated_at[11:19] }}</span> · автообновление каждые 25 секунд{% endblock %}
@@ -56,6 +56,7 @@
 {% endblock %}
 {% block scripts %}
 <script>window.NOW_DATA = {{ {"objects": snap.objects, "center": map_center}|tojson }};</script>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="/static/now.js?v=19"></script>
+<script src="/static/vendor/leaflet/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
+<script src="/static/map.js?v=20"></script>
+<script src="/static/now.js?v=20"></script>
 {% endblock %}

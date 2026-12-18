@@ -309,6 +309,11 @@ a.selfie:hover { box-shadow: 0 0 0 2px var(--accent); }
 .map-popup b { font-size: 14px; }
 .map-popup .st { margin: 3px 0; font-weight: 600; }
 .leaflet-container { font: 13px/1.4 var(--font); }
+/* Полноэкранная карта (кнопка в левом верхнем углу карты, Esc — свернуть) */
+.map.ox-map-full { position: fixed !important; inset: 0; width: 100vw; height: 100vh !important; z-index: 1000; border-radius: 0; }
+html.ox-map-lock, html.ox-map-lock body { overflow: hidden; }
+.ox-map-fs a { display: flex; align-items: center; justify-content: center; color: #333; }
+.leaflet-control-layers-base label { padding: 2px 4px; cursor: pointer; }
 .pick-hint { font-size: 12.5px; color: var(--muted); }
 .pick-hint b { color: var(--accent); }
 

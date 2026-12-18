@@ -11,9 +11,7 @@
     return;
   }
   var map = L.map(el, { scrollWheelZoom: false }).setView(d.object || d.center, 15);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "&copy; участники OpenStreetMap"
-  }).addTo(map);
+  OxMap.base(map);
   map.on("click", function () { map.scrollWheelZoom.enable(); });
 
   var pts = [];

@@ -20,6 +20,14 @@ NEW="$(as_app git -C "$SRC" rev-parse '@{u}')"
 
 echo "$(date -Is) обновление ${OLD:0:7} -> ${NEW:0:7}" >> "$LOG"
 as_app git -C "$SRC" merge --ff-only -q "$NEW"
+# Поменялись только документы, тесты или настройки GitHub — работающей программе это не нужно:
+# не перезапускаем её, чтобы панель и бот не прерывались из-за правки текста.
+# Список в переменной, а не через «|»: при pipefail ранний выход grep -q мог бы оборвать git (SIGPIPE).
+CHANGED="$(as_app git -c core.quotePath=false -C "$SRC" diff --name-only "$OLD" "$NEW")"
+if ! grep -qvE '^(docs/|tests/|\.github/|[^/]+\.md$|\.gitignore$|\.gitattributes$)' <<< "$CHANGED"; then
+  echo "$(date -Is) готово: ${NEW:0:7} (только документы, без перезапуска)" >> "$LOG"
+  exit 0
+fi
 if ! as_app git -C "$SRC" diff --quiet "$OLD" "$NEW" -- requirements.txt; then
   as_app "$PY" -m pip install -q -r "$SRC/requirements.txt" >> "$LOG" 2>&1
 fi

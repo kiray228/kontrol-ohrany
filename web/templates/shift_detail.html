@@ -2,7 +2,7 @@
 {% from "_macros.html" import icon, badge, selfie, media_block %}
 {% block title %}Смена {{ s.guard_name }}{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=">
 {% endblock %}
 {% block back %}<a class="back-link" href="/shifts">{{ icon("back") }} Журнал смен</a>{% endblock %}
 {% block heading %}{{ s.guard_name }} · {{ s.object_name }}{% endblock %}
@@ -119,6 +119,7 @@
 {% endblock %}
 {% block scripts %}
 <script>window.SHIFT_MAP = {{ map_points|tojson }};</script>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="/static/shift.js?v=19"></script>
+<script src="/static/vendor/leaflet/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
+<script src="/static/map.js?v=20"></script>
+<script src="/static/shift.js?v=20"></script>
 {% endblock %}

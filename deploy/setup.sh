@@ -106,7 +106,12 @@ if [ -n "${DOMAIN:-}" ]; then
   cat > /etc/caddy/sites/kontrol-ohrany.caddy <<EOF
 $DOMAIN {
 	encode gzip
-	reverse_proxy 127.0.0.1:$WEB_PORT
+	# Пока панель перезапускается после обновления (несколько секунд), Caddy ждёт её,
+	# а не показывает «502 Bad Gateway».
+	reverse_proxy 127.0.0.1:$WEB_PORT {
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
 }
 EOF
   if ! grep -qE '^import /etc/caddy/sites/\*\.caddy' /etc/caddy/Caddyfile 2>/dev/null; then

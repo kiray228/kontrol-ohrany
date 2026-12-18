@@ -2,13 +2,16 @@
 
 ВЛАДЕЛЕЦ: сессия «Отчёты». См. CONTRACT.md. Сигнатуры ниже — контракт для веб-панели и бота.
 Реализация разнесена по модулям пакета: ``stats`` (расчёты), ``html_report`` (документ для
-клиента), ``digest`` (сводка в Telegram), ``pdf`` (печать через Google Chrome).
+клиента), ``rating_report`` (печатный рейтинг), ``style`` (общее оформление печатных
+документов: A4, колонтитулы, таблицы, печатная палитра), ``digest`` (сводка в Telegram),
+``pdf`` (печать через Google Chrome).
 
 Запуск из корня проекта::
 
     .\\.venv\\Scripts\\python.exe -m reports.build --object 1 --from 2026-11-17 --to 2026-12-17 --pdf out.pdf
     .\\.venv\\Scripts\\python.exe -m reports.build --object 1 --from 2026-11-17 --to 2026-12-17 --html out.html
     .\\.venv\\Scripts\\python.exe -m reports.build --rating --from 2026-11-17 --to 2026-12-17
+    .\\.venv\\Scripts\\python.exe -m reports.build --rating --from 2026-11-17 --to 2026-12-17 --pdf rating.pdf
     .\\.venv\\Scripts\\python.exe -m reports.build --digest 2026-12-16
 """
 from __future__ import annotations
@@ -34,9 +37,11 @@ def object_stats(object_id: int, date_from: str, date_to: str) -> dict:
       заступления; учитываются только полные окна, начавшиеся внутри периода (неполный хвост
       смены не учитывается). Набор точек окна (даты создания точки в схеме нет, поэтому
       приближение): точка входит в окно, если она активна сейчас и её первая отметка за всю
-      историю не позже конца окна, либо если её отметили в этом окне. Окно выполнено, если в нём
-      отмечено разных точек не меньше ``ceil(0,8 × размер набора)`` (отметка привязана к смене
-      по ``shift_id``, а при его отсутствии — по охраннику, объекту и времени). Пустой набор —
+      историю не позже конца окна, либо если её отметили в этом окне; если же на объекте ни разу
+      не отмечали ни одной точки — все активные точки (обходов не было вовсе, а не «нечего
+      контролировать»). Окно выполнено, если в нём отмечено разных точек не меньше
+      ``ceil(0,8 × размер набора)`` (отметка привязана к смене по ``shift_id``, а при его
+      отсутствии — по охраннику, объекту и времени). Пустой набор —
       окно не учитывается. ``rounds.pct = выполненные окна / все окна × 100``; окон нет —
       ``pct = None``. ``rounds.required_per_window`` — по текущему набору активных точек,
       ``rounds.never_scanned`` — активные точки без единой отметки за период.
@@ -132,6 +137,18 @@ def guard_rating(date_from: str, date_to: str) -> list[dict]:
     return compute_guard_rating(date_from, date_to)
 
 
+def build_rating_html(date_from: str, date_to: str) -> str:
+    """Готовый к печати HTML-документ рейтинга охранников за период (A4, как отчёт клиенту).
+
+    Данные — ``guard_rating(date_from, date_to)``: сводка (средняя оценка, распределение по
+    уровням), таблица с составляющими оценки по каждому охраннику и методика. Для PDF —
+    ``render_pdf(build_rating_html(...), path)``.
+    """
+    from .rating_report import render_rating
+    from .stats import compute_guard_rating
+    return render_rating(compute_guard_rating(date_from, date_to), date_from, date_to)
+
+
 def daily_digest_text(day: str) -> str:
     """Короткая сводка за сутки для чата диспетчеров (Telegram HTML).
 
@@ -175,19 +192,34 @@ def _print(text: str, out: str | None) -> None:
 
 
 def _rating_table(items: list[dict]) -> str:
-    from .common import fmt_pct
-    head = (f"{'№':>2}  {'Охранник':<28} {'Балл':>5}  {'Оценка':<19} {'Смен':>4} {'Часов':>6} "
-            f"{'Обходы':>7} {'Пропуск пр.':>11} {'Далеко':>6} {'Не подтв.':>9}")
-    lines = [head, "-" * len(head)]
-    for rank, e in enumerate(items, 1):
-        lines.append(
-            f"{rank:>2}  {e['full_name'][:28]:<28} "
-            f"{('—' if e['score'] is None else format(e['score'], '.1f')):>5}  {e['level']:<19} "
-            f"{e['shifts']:>4} {e['hours']:>6.0f} {fmt_pct(e['rounds_pct']):>7} "
-            f"{e['awake_missed']:>11} {e['far_starts']:>6} {e['scans_unverified']:>9}")
+    """Рейтинг текстовой таблицей для консоли и файла (моноширинный шрифт)."""
+    from .common import clip_text, fmt_pct, num
+
+    def score(x) -> str:
+        return "—" if x["score"] is None else num(x["score"], 1)
+
+    cols = [("№", 3, ">"), ("Охранник", 30, "<"), ("Балл", 5, ">"), ("Оценка", 19, "<"),
+            ("Смен", 4, ">"), ("Часов", 5, ">"), ("Обходы", 6, ">"), ("Пропуски", 8, ">"),
+            ("Далеко", 6, ">"), ("Геолок.", 7, ">")]
+
+    def line(values) -> str:
+        return "  ".join(f"{str(v):{a}{w}}" for v, (_, w, a) in zip(values, cols)).rstrip()
+
+    head = line([c[0] for c in cols])
+    out = [head, "─" * len(head)]
+    for rank, x in enumerate(items, 1):
+        out.append(line([
+            rank, clip_text(x["full_name"], 30), score(x), x["level"], x["shifts"],
+            num(round(x["hours"])), fmt_pct(x["rounds_pct"]), x["awake_missed"], x["far_starts"],
+            fmt_pct(x["verified_pct"]),
+        ]))
     if not items:
-        lines.append("За период нет охранников со сменами.")
-    return "\n".join(lines)
+        out.append("За период нет охранников со сменами.")
+    else:
+        out.append("─" * len(head))
+        out.append("Пропуски — пропущенные проверки бодрствования; Далеко — заступления дальше "
+                   "радиуса объекта; Геолок. — доля отметок, подтверждённых геолокацией.")
+    return "\n".join(out)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -201,8 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--object", type=int, metavar="ID", help="id объекта для отчёта клиенту")
     ap.add_argument("--from", dest="date_from", metavar="ГГГГ-ММ-ДД", help="начало периода (по умолчанию 30 дней назад)")
     ap.add_argument("--to", dest="date_to", metavar="ГГГГ-ММ-ДД", help="конец периода включительно (по умолчанию сегодня)")
-    ap.add_argument("--pdf", metavar="ФАЙЛ", help="сохранить отчёт по объекту в PDF")
-    ap.add_argument("--html", metavar="ФАЙЛ", help="сохранить отчёт по объекту в HTML")
+    ap.add_argument("--pdf", metavar="ФАЙЛ", help="сохранить в PDF отчёт по объекту (с --object) или рейтинг (с --rating)")
+    ap.add_argument("--html", metavar="ФАЙЛ", help="сохранить в HTML отчёт по объекту (с --object) или рейтинг (с --rating)")
     ap.add_argument("--stats", action="store_true", help="вывести object_stats в JSON")
     ap.add_argument("--rating", action="store_true", help="рейтинг охранников за период")
     ap.add_argument("--json", action="store_true", help="для --rating: вывести JSON вместо таблицы")
@@ -232,10 +264,19 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"PDF: {render_pdf(html, Path(args.pdf))}")
             did = True
         if args.rating:
-            items = guard_rating(frm, to)
-            text = json.dumps(items, ensure_ascii=False, indent=2) if args.json else (
-                f"Рейтинг охранников за {frm} — {to}\n\n" + _rating_table(items))
-            _print(text, args.out)
+            if args.object is None and (args.pdf or args.html):
+                html = build_rating_html(frm, to)
+                if args.html:
+                    Path(args.html).parent.mkdir(parents=True, exist_ok=True)
+                    Path(args.html).write_text(html, encoding="utf-8")
+                    print(f"HTML: {Path(args.html).resolve()}")
+                if args.pdf:
+                    print(f"PDF: {render_pdf(html, Path(args.pdf))}")
+            else:
+                items = guard_rating(frm, to)
+                text = json.dumps(items, ensure_ascii=False, indent=2) if args.json else (
+                    f"Рейтинг охранников за {frm} — {to}\n\n" + _rating_table(items))
+                _print(text, args.out)
             did = True
         if args.digest:
             _print(daily_digest_text(args.digest), args.out)

@@ -1,30 +1,31 @@
-"""HTML-отчёт для клиента по объекту: самодостаточный документ, готовый к печати на A4."""
+"""HTML-отчёт для клиента по объекту: самодостаточный документ, готовый к печати на A4.
+
+Оформление (палитра, колонтитулы, таблицы) — в ``reports.style``; здесь — содержание
+документа, графики (inline SVG) и автоматические выводы.
+"""
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
-from html import escape
+from datetime import date, datetime, timedelta
 
 from shared.config import settings
 
 from .common import (
-    MONTHS_NOM, WEEKDAYS_SHORT, fmt_date, fmt_dt, fmt_hours, fmt_pct, kind_label, num, plural,
-    quoted, short_name,
+    MONTHS_NOM, WEEKDAYS_SHORT, clip_text, fmt_date, fmt_dt, fmt_hours, fmt_pct, kind_label,
+    local_time_note, num, plural, quoted, short_name,
 )
-from .stats import ROUNDS_TARGET_PCT, WEIGHTS
+from .stats import ROUNDS_TARGET_PCT, WEIGHT_LABELS, WEIGHTS
+from .style import (
+    BASE_CSS, FILL, FONT_SVG, INK, INK_2, INK_3, NAVY, RULE, RULE_2, css_string, e, kpi,
+    masthead, meter, page_css, signatures,
+)
 
-# Цвета графиков (проверенная палитра: серия 1 — синий, серия 2 — оранжевый)
-C_SERIES_1 = "#257de0"
-C_SERIES_2 = "#f47230"
-C_GRID = "#e7e7e7"
-C_AXIS = "#c2c2c2"
-C_TEXT = "#191919"
-C_TEXT_2 = "#666666"
-FONT = "'Segoe UI', system-ui, Arial, sans-serif"
+# Совместимость: раньше функция жила здесь (её проверяют тесты).
+_css_string = css_string
 
-
-def e(value) -> str:
-    return escape("" if value is None else str(value))
+STATUS_MARK = {"closed": "✓", "in_work": "◐", "new": "●"}
+MISSED_ROWS = 15        # сколько пропущенных обходов показывать списком
+INCIDENT_TEXT_LIMIT = 400
 
 
 # ====================================================================== группировка по дням
@@ -45,12 +46,11 @@ def _buckets(daily: list[dict]) -> tuple[list[dict], str]:
         key = (dd - timedelta(days=dd.weekday()),) if mode == "week" else (dd.year, dd.month)
         groups.setdefault(key, []).append(d)
     out = []
-    for key, items in groups.items():
+    for items in groups.values():
         first, last = date.fromisoformat(items[0]["date"]), date.fromisoformat(items[-1]["date"])
         agg = {k: sum(i[k] for i in items) for k in (
             "shifts", "hours", "windows_total", "windows_done", "scans", "scans_checkable",
-            "scans_verified",
-            "incidents", "awake_ok", "awake_missed", "far_starts")}
+            "scans_verified", "incidents", "awake_ok", "awake_missed", "far_starts")}
         agg["future"] = all(i["future"] for i in items)
         agg["rounds_pct"] = (round(100 * agg["windows_done"] / agg["windows_total"], 1)
                              if agg["windows_total"] else None)
@@ -66,53 +66,77 @@ def _buckets(daily: list[dict]) -> tuple[list[dict], str]:
     return out, mode
 
 
+def _trim_buckets(buckets: list[dict]) -> list[dict]:
+    """Для длинных периодов (по неделям, месяцам): без пустых недель/месяцев в начале и без
+    будущих в конце. Отчёт «за всё время» с 2000 года не должен начинаться с сотни пустых строк."""
+    def active(b: dict) -> bool:
+        return bool(b["hours"] or b["windows_total"] or b["scans"] or b["incidents"]
+                    or b["awake_ok"] or b["awake_missed"])
+    first = next((i for i, b in enumerate(buckets) if active(b)), None)
+    if first is None:
+        return buckets
+    trimmed = [b for b in buckets[first:] if not b["future"]]
+    return trimmed or buckets
+
+
 # ====================================================================== SVG
 
-def _col_path(x: float, y_top: float, w: float, y_base: float, r: float = 4) -> str:
-    """Столбик со скруглённым верхом и прямым основанием."""
-    h = y_base - y_top
-    if h <= 0.3:
-        return ""
-    r = min(r, w / 2, h)
-    return (f"M{x:.1f},{y_base:.1f}V{y_top + r:.1f}Q{x:.1f},{y_top:.1f} {x + r:.1f},{y_top:.1f}"
-            f"H{x + w - r:.1f}Q{x + w:.1f},{y_top:.1f} {x + w:.1f},{y_top + r:.1f}V{y_base:.1f}Z")
-
-
-def _hbar_path(x0: float, y: float, length: float, h: float, r: float = 4) -> str:
-    """Горизонтальная полоса: прямое начало у оси, скруглённый конец."""
-    if length <= 0.3:
-        return ""
-    r = min(r, h / 2, length)
-    x1 = x0 + length
-    return (f"M{x0:.1f},{y:.1f}H{x1 - r:.1f}Q{x1:.1f},{y:.1f} {x1:.1f},{y + r:.1f}"
-            f"V{y + h - r:.1f}Q{x1:.1f},{y + h:.1f} {x1 - r:.1f},{y + h:.1f}H{x0:.1f}Z")
+CHART_W = 688                    # ширина области содержимого A4 (182 мм) в px
+PLOT_L, PLOT_R = 34, 74          # поля графиков: слева подписи оси, справа подпись норматива
 
 
 def _svg_open(w: int, h: int, label: str) -> str:
     return (f'<svg class="chart" viewBox="0 0 {w} {h}" width="100%" role="img" '
             f'aria-label="{e(label)}" xmlns="http://www.w3.org/2000/svg" '
-            f'font-family="{FONT}" font-size="10">')
+            f'font-family="{FONT_SVG}" font-size="9.5">')
 
 
 def _x_labels(buckets: list[dict], x_of, band: float, y: float, min_gap: float = 34) -> str:
-    step = max(1, math.ceil(min_gap / band))
+    step = max(1, math.ceil(min_gap / band)) if band > 0 else 1
     out = []
     for i, b in enumerate(buckets):
         if i % step:
             continue
-        out.append(f'<text x="{x_of(i):.1f}" y="{y}" text-anchor="middle" fill="{C_TEXT_2}" '
+        out.append(f'<text x="{x_of(i):.1f}" y="{y}" text-anchor="middle" fill="{INK_2}" '
                    f'font-variant-numeric="tabular-nums">{e(b["label"])}</text>')
     return "".join(out)
 
 
+def _hatch(x: float, y: float, w: float, h: float, step: float = 3.2) -> str:
+    """Штриховка «/» внутри прямоугольника — отрезками, без шаблонов и ссылок url(#…)."""
+    segs = []
+    c = -h + step / 2
+    while c < w:
+        x0, x1 = max(0.0, c), min(w, h + c)
+        if x1 - x0 > 0.2:
+            segs.append(f"M{x + x0:.1f},{y + h - (x0 - c):.1f}L{x + x1:.1f},{y + h - (x1 - c):.1f}")
+        c += step
+    return "".join(segs)
+
+
+def _bar(x: float, y_top: float, w: float, y_base: float, low: bool, tip: str) -> str:
+    """Столбик: сплошной — норматив выполнен, заштрихованный — ниже норматива."""
+    h = y_base - y_top
+    title = f"<title>{e(tip)}</title>"
+    if h < 0.8:      # 0% — видимая черта у оси, а не пустое место
+        return (f'<g>{title}<rect x="{x:.1f}" y="{y_base - 1.6:.1f}" width="{w:.1f}" height="1.6" '
+                f'fill="{NAVY}"/></g>')
+    if not low:
+        return (f'<rect x="{x:.1f}" y="{y_top:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{NAVY}">'
+                f'{title}</rect>')
+    return (f'<g>{title}<rect x="{x + .4:.1f}" y="{y_top + .4:.1f}" width="{max(w - .8, .4):.1f}" '
+            f'height="{max(h - .4, .4):.1f}" fill="#fff" stroke="{NAVY}" stroke-width="0.8"/>'
+            f'<path d="{_hatch(x, y_top, w, h)}" stroke="{NAVY}" stroke-width="0.8" fill="none"/></g>')
+
+
 def rounds_chart(buckets: list[dict], target: float = ROUNDS_TARGET_PCT) -> str:
-    """Столбики «выполнение обходов, %» по дням с линией норматива."""
-    W, H = 688, 196
-    ml, mr, mt, mb = 38, 92, 18, 28
+    """Столбики «выполнение обходов, %» по дням (неделям, месяцам) с линией норматива."""
+    W, H = CHART_W, 186
+    ml, mr, mt, mb = PLOT_L, PLOT_R, 14, 24
     pw, ph = W - ml - mr, H - mt - mb
     n = max(1, len(buckets))
     band = pw / n
-    bw = min(24.0, max(2.0, band * 0.64))
+    bw = min(26.0, max(2.0, band * 0.66))
     base = mt + ph
 
     def y_of(v: float) -> float:
@@ -121,125 +145,99 @@ def rounds_chart(buckets: list[dict], target: float = ROUNDS_TARGET_PCT) -> str:
     def x_mid(i: int) -> float:
         return ml + band * i + band / 2
 
-    parts = [_svg_open(W, H, "Выполнение обходов по дням, %")]
+    parts = [_svg_open(W, H, "Выполнение обходов, %")]
     for t in (0, 25, 50, 75, 100):
         y = y_of(t)
-        color = C_AXIS if t == 0 else C_GRID
-        parts.append(f'<line x1="{ml}" x2="{ml + pw}" y1="{y:.1f}" y2="{y:.1f}" stroke="{color}" '
-                     f'stroke-width="1" shape-rendering="crispEdges"/>')
-        parts.append(f'<text x="{ml - 6}" y="{y + 3.5:.1f}" text-anchor="end" fill="{C_TEXT_2}" '
+        parts.append(f'<line x1="{ml}" x2="{ml + pw}" y1="{y:.1f}" y2="{y:.1f}" '
+                     f'stroke="{INK_3 if t == 0 else RULE_2}" stroke-width="{1 if t == 0 else .7}" '
+                     f'shape-rendering="crispEdges"/>')
+        parts.append(f'<text x="{ml - 6}" y="{y + 3.3:.1f}" text-anchor="end" fill="{INK_2}" '
                      f'font-variant-numeric="tabular-nums">{t}%</text>')
-    data_vals = [(i, b) for i, b in enumerate(buckets) if b["rounds_pct"] is not None]
+    labelled: list[tuple[int, dict]] = []
     for i, b in enumerate(buckets):
         x = x_mid(i) - bw / 2
-        if b["rounds_pct"] is None:
+        v = b["rounds_pct"]
+        if v is None:
             if not b.get("future"):
                 parts.append(f'<g><title>{e(b["title"])}: плановых обходов не было</title>'
-                             f'<rect x="{x:.1f}" y="{base - 2:.1f}" width="{bw:.1f}" height="2" '
-                             f'rx="1" fill="{C_AXIS}"/></g>')
+                             f'<rect x="{x_mid(i) - 2:.1f}" y="{base - 3:.1f}" width="4" height="3" '
+                             f'fill="{RULE}"/></g>')
             continue
-        tip = (f'{b["title"]}: {fmt_pct(b["rounds_pct"])} — выполнено {b["windows_done"]} '
-               f'из {b["windows_total"]}')
-        d = _col_path(x, y_of(b["rounds_pct"]), bw, base)
-        if d:
-            parts.append(f'<path d="{d}" fill="{C_SERIES_1}"><title>{e(tip)}</title></path>')
-    # линия норматива
+        low = v < target
+        tip = f'{b["title"]}: {fmt_pct(v)} — выполнено {b["windows_done"]} из {b["windows_total"]}'
+        parts.append(_bar(x, y_of(v), bw, base, low, tip))
+        if low:
+            labelled.append((i, b))
+    # Значения подписываем у столбиков ниже норматива (их немного — иначе только минимум).
+    if len(labelled) > max(6, n // 3):
+        labelled = [min(labelled, key=lambda ib: (ib[1]["rounds_pct"], ib[0]))]
     yt = y_of(target)
-    parts.append(f'<line x1="{ml}" x2="{ml + pw}" y1="{yt:.1f}" y2="{yt:.1f}" stroke="{C_TEXT_2}" '
-                 f'stroke-width="1.5" stroke-dasharray="6 4"/>')
-    parts.append(f'<text x="{ml + pw + 6}" y="{yt + 3.5:.1f}" fill="{C_TEXT_2}">'
-                 f'норматив {fmt_pct(target)}</text>')
-    # подпись минимума
-    if data_vals:
-        i_min, b_min = min(data_vals, key=lambda ib: (ib[1]["rounds_pct"], ib[0]))
-        if b_min["rounds_pct"] < target:
-            y = y_of(b_min["rounds_pct"]) - 5
-            if abs(y - yt) < 10 and b_min["rounds_pct"] < target:
-                y = y_of(b_min["rounds_pct"]) + 13 if b_min["rounds_pct"] > 12 else y
-            parts.append(f'<text x="{x_mid(i_min):.1f}" y="{y:.1f}" text-anchor="middle" '
-                         f'fill="{C_TEXT}" font-weight="600">{fmt_pct(b_min["rounds_pct"])}</text>')
-    parts.append(_x_labels(buckets, x_mid, band, H - 8))
+    parts.append(f'<line x1="{ml}" x2="{ml + pw}" y1="{yt:.1f}" y2="{yt:.1f}" stroke="{INK}" '
+                 f'stroke-width="1.1" stroke-dasharray="5 3"/>')
+    parts.append(f'<text x="{ml + pw + 6}" y="{yt + 3.3:.1f}" fill="{INK}">норматив</text>'
+                 f'<text x="{ml + pw + 6}" y="{yt + 14:.1f}" fill="{INK}" font-weight="600">'
+                 f'{e(fmt_pct(target))}</text>')
+    for i, b in labelled:
+        y = y_of(b["rounds_pct"]) - 4
+        if yt - 12 < y < yt + 9:      # подпись легла бы на линию норматива — ставим над ней
+            y = yt - 4
+        # белая обводка отделяет цифры от штриховки и линий сетки
+        parts.append(f'<text x="{x_mid(i):.1f}" y="{max(y, mt - 2):.1f}" text-anchor="middle" '
+                     f'fill="{INK}" font-weight="600" font-size="{8.5 if band < 22 else 9.5}" '
+                     f'stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">'
+                     f'{e(fmt_pct(b["rounds_pct"]))}</text>')
+    parts.append(_x_labels(buckets, x_mid, band, H - 7))
     parts.append("</svg>")
     return "".join(parts)
 
 
-def _nice_max(v: int) -> tuple[int, int]:
-    """Верх оси и шаг делений для целых значений."""
-    if v <= 4:
-        return max(v, 1), 1
-    for step in (1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000):
-        if v / step <= 5:
-            return int(math.ceil(v / step) * step), step
-    step = 10 ** int(math.log10(v))
-    return int(math.ceil(v / step) * step), step
+def incidents_strip(buckets: list[dict]) -> str:
+    """Лента по дням (неделям, месяцам): ячейка с числом — были происшествия, пустая — не было.
 
-
-def incidents_day_chart(buckets: list[dict]) -> str:
-    W, H = 430, 170
-    ml, mr, mt, mb = 28, 8, 14, 28
-    pw, ph = W - ml - mr, H - mt - mb
+    Шкала совпадает с графиком обходов, поэтому дни стоят друг под другом.
+    """
+    W, H = CHART_W, 50
+    ml, mr = PLOT_L, PLOT_R
+    pw = W - ml - mr
     n = max(1, len(buckets))
     band = pw / n
-    bw = min(24.0, max(2.0, band * 0.64))
-    base = mt + ph
-    top, step = _nice_max(max((b["incidents"] for b in buckets), default=0))
-
-    def y_of(v: float) -> float:
-        return mt + ph * (1 - v / top)
+    gap = 1.5 if band > 6 else 0.5
+    y0, ch = 4, 22
 
     def x_mid(i: int) -> float:
         return ml + band * i + band / 2
 
     parts = [_svg_open(W, H, "Происшествия по дням")]
-    for t in range(0, top + 1, step):
-        y = y_of(t)
-        parts.append(f'<line x1="{ml}" x2="{ml + pw}" y1="{y:.1f}" y2="{y:.1f}" '
-                     f'stroke="{C_AXIS if t == 0 else C_GRID}" stroke-width="1" '
-                     f'shape-rendering="crispEdges"/>')
-        parts.append(f'<text x="{ml - 6}" y="{y + 3.5:.1f}" text-anchor="end" fill="{C_TEXT_2}" '
-                     f'font-variant-numeric="tabular-nums">{t}</text>')
     for i, b in enumerate(buckets):
-        if not b["incidents"]:
+        x = ml + band * i + gap / 2
+        w = max(band - gap, 0.5)
+        cnt = b["incidents"]
+        if b.get("future"):
+            parts.append(f'<rect x="{x:.1f}" y="{y0}" width="{w:.1f}" height="{ch}" fill="{FILL}"/>')
             continue
-        x = x_mid(i) - bw / 2
-        y = y_of(b["incidents"])
-        tip = f'{b["title"]}: {b["incidents"]} {plural(b["incidents"], "происшествие", "происшествия", "происшествий")}'
-        parts.append(f'<path d="{_col_path(x, y, bw, base)}" fill="{C_SERIES_2}"><title>{e(tip)}</title></path>')
-        parts.append(f'<text x="{x_mid(i):.1f}" y="{y - 4:.1f}" text-anchor="middle" fill="{C_TEXT}" '
-                     f'font-variant-numeric="tabular-nums">{b["incidents"]}</text>')
-    parts.append(_x_labels(buckets, x_mid, band, H - 8, min_gap=36))
+        tip = (f'{b["title"]}: {cnt} {plural(cnt, "происшествие", "происшествия", "происшествий")}'
+               if cnt else f'{b["title"]}: происшествий нет')
+        fill, stroke = (NAVY, NAVY) if cnt else ("#fff", RULE)
+        parts.append(f'<g><title>{e(tip)}</title><rect x="{x:.1f}" y="{y0}" width="{w:.1f}" '
+                     f'height="{ch}" fill="{fill}" stroke="{stroke}" stroke-width="0.6"/>')
+        if cnt and band >= 9:
+            parts.append(f'<text x="{x_mid(i):.1f}" y="{y0 + ch / 2 + 3.4:.1f}" text-anchor="middle" '
+                         f'fill="#fff" font-weight="700" font-size="{9 if band >= 14 else 8}">{cnt}</text>')
+        parts.append("</g>")
+    parts.append(_x_labels(buckets, x_mid, band, H - 6))
     parts.append("</svg>")
     return "".join(parts)
 
 
-def incidents_kind_chart(by_kind: dict[str, int]) -> str:
-    items = list(by_kind.items())
-    row_h, gap = 16, 10
-    W = 250
-    label_w = 0  # подписи над полосами, чтобы длинные названия не обрезались
-    H = 8 + len(items) * (row_h + gap + 14)
-    max_v = max((v for _, v in items), default=1)
-    track = W - 34
-    parts = [_svg_open(W, H, "Происшествия по типам")]
-    y = 6
-    for kind, v in items:
-        parts.append(f'<text x="{label_w}" y="{y + 10}" fill="{C_TEXT}">{e(kind_label(kind))}</text>')
-        y += 14
-        length = track * v / max_v
-        parts.append(f'<path d="{_hbar_path(0, y, length, row_h)}" fill="{C_SERIES_2}">'
-                     f'<title>{e(kind_label(kind))}: {v}</title></path>')
-        parts.append(f'<text x="{length + 6:.1f}" y="{y + row_h - 4}" fill="{C_TEXT}" '
-                     f'font-variant-numeric="tabular-nums">{v}</text>')
-        y += row_h + gap
-    parts.append("</svg>")
-    return "".join(parts)
-
-
-def meter(value: float | None) -> str:
-    if value is None:
-        return '<div class="meter"><div class="meter-fill" style="width:0"></div></div>'
-    w = max(0.0, min(100.0, value))
-    return f'<div class="meter"><div class="meter-fill" style="width:{w:.1f}%"></div></div>'
+def hbars(items: list[tuple[str, int]]) -> str:
+    """Горизонтальные полосы (HTML): длинные подписи переносятся, а не обрезаются."""
+    top = max((v for _, v in items), default=0) or 1
+    rows_html = []
+    for label, v in items:
+        rows_html.append(
+            f'<div class="hb"><div class="hb-l">{e(label)}</div>'
+            f'<div class="hb-b">{meter(100 * v / top)}</div><div class="hb-v">{num(v)}</div></div>')
+    return '<div class="hbars">' + "".join(rows_html) + "</div>"
 
 
 # ====================================================================== тексты
@@ -255,25 +253,44 @@ def _kinds_phrase(by_kind: dict[str, int]) -> str:
     return "; ".join(f"{KIND_PHRASE.get(k, kind_label(k).lower())} — {v}" for k, v in by_kind.items())
 
 
+def index_sentence(st: dict) -> str:
+    """Первая строка заключения: индекс качества или причина, по которой он не рассчитан."""
+    q, sh = st["quality"], st["shifts"]
+    if q["score"] is not None:
+        return f'Индекс качества охраны: {num(q["score"])} из 100 — {q["level"]}.'
+    if not sh["count"]:
+        return "Индекс не рассчитан — смен не было."
+    return (f"Индекс не рассчитан — мало данных: под охраной {fmt_hours(sh['covered_hours'])}, "
+            f"нужно не меньше {fmt_hours(q.get('min_hours') or 8)}.")
+
+
 def conclusions(st: dict) -> list[str]:
     """Автоматические выводы для клиента (обычный текст, по предложению на пункт)."""
     out: list[str] = []
     p, sh, rd, sc, aw, inc, far = (st["period"], st["shifts"], st["rounds"], st["scans"],
                                    st["awake"], st["incidents"], st["far_starts"])
+    period_txt = f"За период с {fmt_date(p['date_from'])} по {fmt_date(p['date_to'])}"
+    if not p.get("elapsed_hours"):
+        return [f"{period_txt}: период ещё не начался, данных нет."]
     as_of = "" if p["complete"] else f" (по состоянию на {fmt_dt(p['as_of'])})"
     if sh["count"]:
         cov = sh["coverage_pct"]
-        cov_txt = "всё время периода" if cov is not None and cov >= 99.95 else f"{fmt_pct(cov)} времени периода"
+        if cov is None:
+            cov_txt = ""
+        elif cov >= 99.95:
+            cov_txt = " — всё время периода"
+        else:
+            cov_txt = f" — {fmt_pct(cov)} времени периода"
         out.append(
-            f"За период с {fmt_date(p['date_from'])} по {fmt_date(p['date_to'])}{as_of} объект "
-            f"находился под охраной {fmt_hours(sh['covered_hours'])} — {cov_txt}; отработано "
-            f"{sh['count']} {plural(sh['count'], 'смена', 'смены', 'смен')}, на объекте "
-            f"{plural(sh['guards'], 'работал', 'работали', 'работали')} {sh['guards']} "
+            f"{period_txt}{as_of} объект находился под охраной {fmt_hours(sh['covered_hours'])}"
+            f"{cov_txt}; отработано {sh['count']} {plural(sh['count'], 'смена', 'смены', 'смен')}, "
+            f"на объекте {plural(sh['guards'], 'работал', 'работали', 'работали')} {sh['guards']} "
             f"{plural(sh['guards'], 'охранник', 'охранника', 'охранников')}.")
     else:
-        out.append(f"За период с {fmt_date(p['date_from'])} по {fmt_date(p['date_to'])}{as_of} "
-                   f"смен на объекте не зарегистрировано.")
+        out.append(f"{period_txt}{as_of} смен на объекте не зарегистрировано.")
 
+    all_never = (rd["checkpoints_active"] > 0
+                 and len(rd["never_scanned"]) >= rd["checkpoints_active"])
     if rd["windows_total"]:
         r = rd["pct"]
         s = (f"Обходы выполнены на {fmt_pct(r)} ({rd['windows_done']} из {rd['windows_total']} "
@@ -288,8 +305,10 @@ def conclusions(st: dict) -> list[str]:
         out.append(s)
     elif not rd["checkpoints_active"]:
         out.append("Электронный контроль обходов на объекте не настроен (нет активных точек).")
+    elif sh["count"] and not sc["total"]:
+        out.append("Выполнение обходов не подтверждено: за период не отмечена ни одна точка обхода.")
     elif sh["count"]:
-        out.append("Плановых обходов в периоде не было.")
+        out.append("Плановых обходов в периоде не было: смены были короче интервала обхода.")
 
     if sc["checkable"]:
         s = (f"{fmt_pct(sc['verified_pct'])} отметок точек обхода ({num(sc['verified'])} из "
@@ -301,8 +320,10 @@ def conclusions(st: dict) -> list[str]:
         out.append(s)
     elif sc["total"]:
         out.append("Отметки точек по геолокации не проверялись: не заданы координаты точек и объекта.")
-    if sh["count"] and rd["never_scanned"]:
-        names = ", ".join(quoted(n) for n in rd["never_scanned"][:6])
+    if sh["count"] and all_never and rd["windows_total"]:
+        out.append("Ни одна точка обхода за период не отмечена.")
+    elif sh["count"] and rd["never_scanned"] and not all_never:
+        names = ", ".join(quoted(clip_text(n, 60)) for n in rd["never_scanned"][:6])
         more = f" и ещё {len(rd['never_scanned']) - 6}" if len(rd["never_scanned"]) > 6 else ""
         n = len(rd["never_scanned"])
         out.append(f"{plural(n, 'Точка', 'Точки', 'Точки')} {names}{more} за период ни разу не "
@@ -346,132 +367,59 @@ def conclusions(st: dict) -> list[str]:
 
 # ====================================================================== документ
 
-CSS = """
-@page {
-  size: A4;
-  margin: 14mm 14mm 16mm 14mm;
-  @bottom-right {
-    content: "Страница " counter(page) " из " counter(pages);
-    font-family: 'Segoe UI', Arial, sans-serif; font-size: 7.5pt; color: #8a8f98;
-  }
-}
-:root { color-scheme: light; }
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
-body {
-  background: #e9edf2; color: #191919;
-  font-family: 'Segoe UI', system-ui, Arial, sans-serif; font-size: 9.5pt; line-height: 1.45;
-  -webkit-print-color-adjust: exact; print-color-adjust: exact;
-}
-.sheet {
-  width: 210mm; min-height: 297mm; margin: 24px auto; padding: 14mm;
-  background: #fff; box-shadow: 0 2px 16px rgba(15, 30, 60, .14);
-}
-@media print {
-  body { background: #fff; }
-  .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
-}
-.num, td.n { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-table.data th.n { text-align: right; }
-td.nw { white-space: nowrap; }
-table.data td { overflow-wrap: anywhere; }      /* длинные URL и слова без пробелов */
-.details td, .summary li, .note { overflow-wrap: anywhere; }
+REPORT_CSS = f"""
+.objline {{ font-size: 12.5pt; margin: 6px 0 0; color: {INK}; overflow-wrap: anywhere; }}
+.objline .k {{ color: {INK_3}; font-size: 9pt; margin-right: 6px; }}
+.objline b {{ font-weight: 700; }}
 
-/* шапка */
-.top { display: flex; justify-content: space-between; align-items: flex-end;
-       padding-bottom: 8px; border-bottom: 2.5px solid #0e3d7e; }
-.brand { display: flex; align-items: center; gap: 10px; }
-.brand svg { width: 30px; height: 34px; flex: none; }
-.agency { font-size: 13pt; font-weight: 700; color: #0e3d7e; letter-spacing: .02em; }
-.agency-sub { font-size: 8pt; color: #666; }
-.doc-meta { text-align: right; font-size: 8pt; color: #666; line-height: 1.5; }
-.doc-meta b { color: #191919; font-weight: 600; }
-h1 { font-size: 17pt; line-height: 1.2; margin: 14px 0 2px; font-weight: 700; color: #191919; }
-.subtitle { color: #555; font-size: 10pt; margin-bottom: 10px; }
-.details { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 9pt; }
-.details th { text-align: left; font-weight: 400; color: #666; width: 23%; padding: 3px 10px 3px 0;
-              vertical-align: top; white-space: nowrap; }
-.details td { padding: 3px 0; vertical-align: top; }
-.details td.strong { font-weight: 600; }
+.overview {{ display: grid; grid-template-columns: 52mm 1fr; gap: 7px; break-inside: avoid; }}
+.index {{ border: 1.4pt solid {NAVY}; border-radius: 4px; padding: 8px 10px 9px; }}
+.index .lbl {{ font-size: 7.2pt; color: {INK_2}; text-transform: uppercase; letter-spacing: .05em;
+               font-weight: 600; }}
+.index .score {{ font-size: 30pt; font-weight: 700; line-height: 1; margin-top: 5px; color: {NAVY};
+                 font-variant-numeric: tabular-nums; }}
+.index .score small {{ font-size: 10pt; color: {INK_2}; font-weight: 400; margin-left: 3px; }}
+.index .level {{ font-size: 10pt; font-weight: 700; margin-top: 3px; }}
+.index .why {{ font-size: 7.8pt; color: {INK_2}; margin-top: 4px; line-height: 1.35; }}
+.index .parts {{ margin-top: 8px; border-top: 0.75pt solid {RULE_2}; padding-top: 5px; }}
+.index .part {{ font-size: 7.5pt; margin-top: 4px; }}
+.index .part .row {{ display: flex; justify-content: space-between; gap: 6px; }}
+.index .part .v {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
+.index .part .meter {{ margin-top: 2px; height: 4px; }}
 
-/* разделы */
-h2 { font-size: 11.5pt; color: #0e3d7e; margin: 18px 0 8px; padding-bottom: 4px;
-     border-bottom: 1px solid #d9dee6; break-after: avoid; page-break-after: avoid; }
-h2 .no { color: #8a8f98; font-weight: 600; margin-right: 6px; }
-.section { break-inside: auto; }
-.keep { break-inside: avoid; page-break-inside: avoid; }
-.note { color: #666; font-size: 8pt; margin: 4px 0 0; }
+.summary {{ border-left: 2.4pt solid {NAVY}; padding: 2px 0 2px 12px; break-inside: avoid; }}
+.summary .lead {{ font-weight: 700; margin: 0 0 4px; }}
+.summary ul {{ margin: 0; padding-left: 16px; }}
+.summary li {{ margin: 2.5px 0; }}
 
-/* KPI */
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; break-inside: avoid; }
-.kpi { border: 1px solid #e3e6ea; border-radius: 6px; padding: 8px 10px 9px; background: #f7f9fb;
-       break-inside: avoid; }
-.kpi .lbl { font-size: 7.8pt; color: #5f6368; text-transform: uppercase; letter-spacing: .04em; }
-.kpi .val { font-size: 19pt; font-weight: 600; line-height: 1.15; margin-top: 3px; color: #191919; }
-.kpi .val small { font-size: 10pt; font-weight: 400; color: #5f6368; margin-left: 2px; }
-.kpi .sub { font-size: 8pt; color: #5f6368; margin-top: 2px; }
-.meter { height: 5px; background: #cce3fd; border-radius: 3px; margin-top: 6px; overflow: hidden; }
-.meter-fill { height: 100%; background: #257de0; border-radius: 3px; }
+.chart-box {{ border: 0.75pt solid {RULE}; border-radius: 4px; padding: 9px 12px 6px; break-inside: avoid; }}
+.chart-title {{ font-weight: 600; font-size: 9pt; }}
+.chart-sub {{ font-size: 7.8pt; color: {INK_2}; margin: 1px 0 6px; }}
+.legend {{ display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 7.6pt; color: {INK_2}; margin-top: 2px; }}
+.legend .sw {{ display: inline-block; width: 11px; height: 9px; vertical-align: -1px; margin-right: 4px;
+               border: 0.75pt solid {NAVY}; }}
+.legend .sw.solid {{ background: {NAVY}; }}
+.legend .sw.hatch {{ background: repeating-linear-gradient(135deg, {NAVY} 0 1.3px, #fff 1.3px 3px); }}
+.legend .sw.line {{ border: none; border-top: 1.2pt dashed {INK}; height: 0; vertical-align: 3px; }}
+.legend .sw.none {{ border: none; background: {RULE}; width: 5px; height: 4px; vertical-align: 1px; }}
 
-/* выводы */
-.summary { border: 1px solid #d5e3f5; background: #f4f8fd; border-radius: 6px; padding: 10px 14px 10px;
-           break-inside: avoid; }
-.summary ul { margin: 6px 0 0; padding-left: 18px; }
-.summary li { margin: 3px 0; }
-.badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 9.5pt;
-         padding: 3px 10px 3px 6px; border-radius: 999px; background: #fff; border: 1px solid #d5e3f5; }
-.badge .ic { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; color: #fff;
-             font-size: 10px; line-height: 16px; justify-content: center; font-weight: 700; }
-.lvl-good .ic { background: #0aac23; }
-.lvl-ok .ic { background: #257de0; }
-.lvl-warn .ic { background: #fbb315; color: #0b0b0b; }
-.lvl-bad .ic { background: #dc3c3d; }
-.lvl-none .ic { background: #8a8f98; }
-.score-parts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 8pt; color: #5f6368; }
-.score-parts b { color: #191919; font-weight: 600; }
+.inc-top {{ display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; margin-top: 8px; break-inside: avoid; }}
+.hbars {{ margin-top: 2px; }}
+.hb {{ display: grid; grid-template-columns: minmax(0, 46%) 1fr 26px; gap: 8px; align-items: center;
+       font-size: 8pt; margin: 3px 0; }}
+.hb-l {{ overflow-wrap: anywhere; line-height: 1.25; }}
+.hb-b .meter {{ margin-top: 0; height: 7px; }}
+.hb-v {{ text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }}
+.statuses {{ font-size: 8.3pt; }}
+.statuses div {{ display: flex; justify-content: space-between; padding: 3px 0;
+                 border-bottom: 0.6pt solid {RULE_2}; }}
+.statuses div:last-child {{ border-bottom: none; }}
+.statuses .v {{ font-weight: 700; font-variant-numeric: tabular-nums; }}
 
-/* графики */
-.chart { display: block; }
-.chart-box { border: 1px solid #e3e6ea; border-radius: 6px; padding: 10px 12px 6px; break-inside: avoid; }
-.chart-title { font-weight: 600; font-size: 9pt; margin-bottom: 2px; }
-.chart-sub { font-size: 8pt; color: #666; margin-bottom: 6px; }
-.two { display: grid; grid-template-columns: 1.65fr 1fr; gap: 10px; break-inside: avoid; }
-.empty { color: #666; font-style: italic; padding: 8px 0; }
-
-/* таблицы */
-table.data { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
-table.data thead { display: table-header-group; }
-table.data th { text-align: left; font-weight: 600; color: #3c4043; background: #eef2f7;
-                padding: 5px 6px; border-bottom: 1px solid #c9d1dc; vertical-align: bottom; font-size: 8pt; }
-table.data td { padding: 4px 6px; border-bottom: 1px solid #e7eaee; vertical-align: top; }
-table.data tr { break-inside: avoid; page-break-inside: avoid; }
-table.data tfoot { display: table-row-group; }  /* «Итого» — один раз, в конце таблицы */
-table.data tfoot td { font-weight: 600; border-top: 1.5px solid #c9d1dc; border-bottom: none; background: #f7f9fb; }
-table.data .sub { color: #666; font-size: 7.8pt; margin-top: 2px; }
-table.compact { font-size: 7.8pt; }
-table.compact td, table.compact th { padding: 2.5px 5px; }
-.muted { color: #8a8f98; }
-.st { white-space: nowrap; }
-.st i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px;
-        vertical-align: 1px; }
-.st-closed i { background: #0aac23; }
-.st-in_work i { background: #fbb315; }
-.st-new i { background: #dc3c3d; }
-
-.method { font-size: 7.8pt; color: #555; columns: 2; column-gap: 18px; }
-.method p { margin: 0 0 5px; break-inside: avoid; }
-.signs { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 22px; font-size: 8.5pt;
-         break-inside: avoid; align-items: end; }
-.signs .line { border-bottom: 1px solid #191919; height: 26px; }
-.signs .cap { color: #666; font-size: 7.5pt; margin-top: 3px; }
+td.below {{ font-weight: 700; }}
+td.below::after {{ content: " ▲"; font-size: 6.5pt; vertical-align: 1px; }}
+.final td.c {{ color: {INK_2}; }}
 """
-
-SHIELD = (
-    '<svg viewBox="0 0 30 34" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
-    '<path d="M15 1 L28 6 V16 C28 24.5 22.5 30 15 33 C7.5 30 2 24.5 2 16 V6 Z" fill="#0e3d7e"/>'
-    '<path d="M9.5 17.2 L13.4 21 L21 12.8" fill="none" stroke="#fff" stroke-width="2.6" '
-    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
-)
 
 
 def _hours_num(h: float) -> str:
@@ -479,34 +427,103 @@ def _hours_num(h: float) -> str:
     return num(h, 1) if h < 10 and abs(h - round(h)) >= 0.05 else num(round(h))
 
 
-def _level_class(score: float | None) -> tuple[str, str]:
-    if score is None:
-        return "lvl-none", "–"
-    if score >= 90:
-        return "lvl-good", "✓"
-    if score >= 75:
-        return "lvl-ok", "✓"
-    if score >= 60:
-        return "lvl-warn", "!"
-    return "lvl-bad", "!"
-
-
-def _kpi(label: str, value: str, sub: str = "", meter_value: float | None = None,
-         show_meter: bool = False) -> str:
-    m = meter(meter_value) if show_meter else ""
-    return (f'<div class="kpi"><div class="lbl">{e(label)}</div><div class="val">{value}</div>'
-            f'<div class="sub">{sub}</div>{m}</div>')
-
-
-def _css_string(text: str) -> str:
-    """Строка для CSS content: экранирует кавычки, обратную косую черту и '<'."""
-    text = " ".join(text.split())   # \r, \n, \f, табуляции -> один пробел
-    out = text.replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\3C ").replace("\n", " ")
-    return f'"{out}"'
-
-
 def _pct_cell(p: float | None) -> str:
-    return fmt_pct(p) if p is not None else '<span class="muted">—</span>'
+    return e(fmt_pct(p)) if p is not None else '<span class="muted">—</span>'
+
+
+def _status(it: dict) -> str:
+    st = it.get("status") or ""
+    mark = STATUS_MARK.get(st, "○")
+    return (f'<span class="st st-{e(st)}"><span class="mk">{mark}</span>{e(it.get("status_label"))}</span>')
+
+
+def _points(v: float) -> str:
+    return num(v, 1 if v % 1 else 0)
+
+
+def _index_panel(st: dict) -> str:
+    q, sh = st["quality"], st["shifts"]
+    if q["score"] is None:
+        why = ("смен в периоде не было" if not sh["count"] else
+               f"мало данных: под охраной {fmt_hours(sh['covered_hours'])}, нужно не меньше "
+               f"{fmt_hours(q.get('min_hours') or 8)}")
+        return ('<div class="index"><div class="lbl">Индекс качества охраны</div>'
+                '<div class="score">—</div><div class="level">не рассчитан</div>'
+                f'<div class="why">{e(why)}</div></div>')
+    parts = []
+    for k, w in WEIGHTS.items():
+        v = q["points"][k]
+        parts.append(f'<div class="part"><div class="row"><span>{e(WEIGHT_LABELS[k])}</span>'
+                     f'<span class="v">{_points(v)} из {w}</span></div>{meter(100 * v / w)}</div>')
+    return ('<div class="index"><div class="lbl">Индекс качества охраны</div>'
+            f'<div class="score">{num(q["score"])}<small>из 100</small></div>'
+            f'<div class="level">{e(q["level"])}</div>'
+            f'<div class="parts">{"".join(parts)}</div></div>')
+
+
+def _kpi_tiles(st: dict) -> str:
+    sh, rd, sc, aw, inc = st["shifts"], st["rounds"], st["scans"], st["awake"], st["incidents"]
+    cov = sh["coverage_pct"]
+    awake_total = aw["ok"] + aw["missed"]
+    target = rd["target_pct"]
+    if rd["windows_total"]:
+        rounds_sub = f'{num(rd["windows_done"])} из {num(rd["windows_total"])} плановых обходов'
+    elif not rd["checkpoints_active"]:
+        rounds_sub = "точки обхода не настроены"
+    elif sh["count"] and not sc["total"]:
+        rounds_sub = "ни одной отметки точек"
+    else:
+        rounds_sub = "плановых обходов не было"
+    if sc["checkable"]:
+        geo_sub = f'{num(sc["verified"])} из {num(sc["checkable"])} отметок точек'
+        if sc["no_coords"]:
+            geo_sub += f' · не проверялись (нет координат) — {num(sc["no_coords"])}'
+    elif sc["total"]:
+        geo_sub = "нечем проверить: нет координат точки и объекта"
+    else:
+        geo_sub = "отметок не было"
+    tiles = [
+        kpi("Под охраной", f'{_hours_num(sh["covered_hours"])}<small>ч</small>',
+            e(f"{fmt_pct(cov)} времени периода" if cov is not None else "нет данных"),
+            meter(cov) if cov is not None else ""),
+        kpi("Отработано смен", num(sh["count"]),
+            e(f'{sh["guards"]} {plural(sh["guards"], "охранник", "охранника", "охранников")} · '
+              f'{_hours_num(sh["guard_hours"])} чел.-ч')),
+        kpi("Обходы выполнены", e(fmt_pct(rd["pct"])), e(rounds_sub),
+            meter(rd["pct"], target=target, low=rd["pct"] < target) if rd["pct"] is not None else ""),
+        kpi("Подтверждены геолокацией", e(fmt_pct(sc["verified_pct"])), e(geo_sub),
+            meter(sc["verified_pct"]) if sc["verified_pct"] is not None else ""),
+        kpi("Проверки бодрствования", e(fmt_pct(aw["ok_pct"])),
+            e(f'ответ на {aw["ok"]} из {awake_total}' + (f', пропущено {aw["missed"]}' if aw["missed"] else "")
+              if awake_total else "проверок не было"),
+            meter(aw["ok_pct"]) if aw["ok_pct"] is not None else ""),
+        kpi("Происшествия", num(inc["total"]),
+            e("не зафиксировано" if not inc["total"] else
+              ("все закрыты" if not inc["open"] else f'закрыто {inc["closed"]}, не закрыто {inc["open"]}'))),
+    ]
+    return '<div class="kpis">' + "".join(tiles) + "</div>"
+
+
+def _missed_table(rd: dict) -> str:
+    items = sorted(rd["missed_windows"], key=lambda w: w["start"])
+    total = rd["windows_missed"]
+    if not items:
+        return ""
+    shown = items[:MISSED_ROWS]
+    trs = []
+    for i, w in enumerate(shown, 1):
+        s, en = datetime.strptime(w["start"], "%Y-%m-%d %H:%M:%S"), datetime.strptime(w["end"], "%Y-%m-%d %H:%M:%S")
+        span = f"{s:%H:%M}–{en:%H:%M}" + (f" ({en:%d.%m})" if en.date() != s.date() and en.time() != datetime.min.time() else "")
+        trs.append(f'<tr><td class="n">{i}</td><td class="nw">{s:%d.%m.%Y}</td><td class="nw">{e(span)}</td>'
+                   f'<td>{e(w["full_name"])}</td>'
+                   f'<td class="n">{w["scanned"]} из {w["required"]}</td></tr>')
+    more = (f'<p class="note">Показаны первые {len(shown)} из {total}; полный список — в веб-панели.</p>'
+            if total > len(shown) else "")
+    return ('<div class="keep"><h3>Пропущенные обходы</h3>'
+            '<table class="data compact"><thead><tr><th class="n">№</th><th style="width:14%">Дата</th>'
+            '<th style="width:18%">Интервал</th><th>Охранник</th>'
+            '<th class="n" style="width:20%">Отмечено точек (нужно)</th></tr></thead><tbody>'
+            + "".join(trs) + "</tbody></table>" + more + "</div>")
 
 
 def render_report(st: dict) -> str:
@@ -517,45 +534,53 @@ def render_report(st: dict) -> str:
     agency = settings.agency_name
     generated = fmt_dt(st["generated_at"])
     report_no = f"{obj['id']:03d}-{p['date_to'].replace('-', '')}"
+    d1, d2 = fmt_date(p["date_from"]), fmt_date(p["date_to"])
     days_word = plural(p["days"], "день", "дня", "дней")
     buckets, bucket_mode = _buckets(st["daily"])
+    if bucket_mode != "day":
+        buckets = _trim_buckets(buckets)
     mode_word = {"day": "по дням", "week": "по неделям", "month": "по месяцам"}[bucket_mode]
+    target = rd["target_pct"]
+    has_data = bool(sh["count"] or sc["total"] or inc["total"] or aw["ok"] + aw["missed"])
 
-    foot_left = f"{agency} · Отчёт № {report_no} · {obj['name']}"
-    foot_css = _css_string(foot_left)
+    css = BASE_CSS + REPORT_CSS + page_css(
+        header_left=f"{agency} · Отчёт об оказании охранных услуг",
+        header_right=f"{clip_text(obj['name'], 42)} · {d1} — {d2}",
+        footer_left=f"{agency} · Отчёт № {report_no}",
+    )
 
     h: list[str] = []
     h.append("<!DOCTYPE html>")
     h.append('<html lang="ru"><head><meta charset="utf-8">')
     h.append('<meta name="viewport" content="width=device-width, initial-scale=1">')
-    h.append(f"<title>Отчёт об охране — {e(obj['name'])} — {fmt_date(p['date_from'])}–{fmt_date(p['date_to'])}</title>")
-    h.append(f"<style>{CSS}\n@page {{ @bottom-left {{ content: {foot_css}; "
-             f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 7.5pt; color: #8a8f98; }} }}</style>")
+    h.append(f"<title>Отчёт об охране — {e(clip_text(obj['name'], 120))} — {d1}–{d2}</title>")
+    h.append(f"<style>{css}</style>")
     h.append('</head><body><main class="sheet">')
 
-    # ---------- шапка
-    h.append('<div class="top"><div class="brand">' + SHIELD +
-             f'<div><div class="agency">{e(agency)}</div>'
-             f'<div class="agency-sub">Система «Контроль охраны»</div></div></div>'
-             f'<div class="doc-meta">Отчёт № <b>{e(report_no)}</b><br>Сформирован <b>{e(generated)}</b></div></div>')
-    h.append("<h1>Отчёт об оказании охранных услуг</h1>")
-    h.append(f'<div class="subtitle">Период: {fmt_date(p["date_from"])} — {fmt_date(p["date_to"])} '
-             f'({p["days"]} {days_word})'
-             + ("" if p["complete"] else f', данные по состоянию на {fmt_dt(p["as_of"])}') + "</div>")
-    regime = (f"обход каждые {obj['round_interval_min']} мин, {obj['checkpoints_active']} "
-              f"{plural(obj['checkpoints_active'], 'точка', 'точки', 'точек')} обхода; "
+    # ---------- шапка и реквизиты
+    h.append(masthead(agency, report_no, generated, local_time_note()))
+    h.append('<h1 style="margin-top:14px">Отчёт об оказании охранных услуг</h1>')
+    h.append(f'<div class="objline"><span class="k">Объект</span><b>{e(obj["name"])}</b></div>')
+    if p["complete"]:
+        state = ""
+    elif not p.get("elapsed_hours"):
+        state = " · период ещё не начался"
+    else:
+        state = f' · данные по состоянию на {e(fmt_dt(p["as_of"]))}'
+    h.append(f'<div class="period">Отчётный период: <b>{d1} — {d2}</b> ({p["days"]} {days_word})'
+             f'{state}</div>')
+    regime = (f"обход каждые {obj['round_interval_min']} мин; {obj['checkpoints_active']} "
+              f"{plural(obj['checkpoints_active'], 'активная точка', 'активные точки', 'активных точек')} обхода; "
               f"допустимое расстояние при заступлении — {obj['radius_m']} м")
-    h.append('<table class="details">'
-             f'<tr><th>Объект</th><td class="strong">{e(obj["name"])}</td></tr>'
-             f'<tr><th>Адрес</th><td>{e(obj["address"] or "—")}</td></tr>'
-             f'<tr><th>Клиент</th><td>{e(obj["client_name"] or "—")}</td></tr>'
-             + (f'<tr><th>Контактное лицо</th><td>{e(obj["client_contact"])}</td></tr>'
-                if obj.get("client_contact") else "") +
-             f'<tr><th>Режим контроля</th><td>{e(regime)}</td></tr>'
-             f'<tr><th>Исполнитель</th><td>{e(agency)}</td></tr>'
+    h.append('<table class="req"><colgroup><col style="width:16%"><col style="width:38%">'
+             '<col style="width:16%"><col style="width:30%"></colgroup>'
+             f'<tr><th>Заказчик</th><td class="strong">{e(obj["client_name"] or "—")}</td>'
+             f'<th>Исполнитель</th><td class="strong">{e(agency)}</td></tr>'
+             f'<tr><th>Адрес объекта</th><td>{e(obj["address"] or "—")}</td>'
+             f'<th>Контактное лицо</th><td>{e(obj.get("client_contact") or "—")}</td></tr>'
+             f'<tr><th>Режим контроля</th><td colspan="3">{e(regime)}</td></tr>'
              "</table>")
 
-    # ---------- 1. KPI
     sec = 0
 
     def h2(title: str) -> str:
@@ -563,120 +588,106 @@ def render_report(st: dict) -> str:
         sec += 1
         return f'<h2><span class="no">{sec}.</span>{e(title)}</h2>'
 
-    h.append('<div class="keep">' + h2("Ключевые показатели"))
-    cov = sh["coverage_pct"]
-    awake_total = aw["ok"] + aw["missed"]
-    tiles = [
-        _kpi("Под охраной", f'{_hours_num(sh["covered_hours"])}<small>ч</small>',
-             f"{fmt_pct(cov)} времени периода" if cov is not None else "нет данных", cov, True),
-        _kpi("Отработано смен", num(sh["count"]),
-             f'{sh["guards"]} {plural(sh["guards"], "охранник", "охранника", "охранников")} · '
-             f'{_hours_num(sh["guard_hours"])} чел.-ч'),
-        _kpi("Обходы выполнены", fmt_pct(rd["pct"]),
-             (f'{num(rd["windows_done"])} из {num(rd["windows_total"])} плановых обходов'
-              if rd["windows_total"] else "плановых обходов не было"), rd["pct"], True),
-        _kpi("Подтверждены геолокацией", fmt_pct(sc["verified_pct"]),
-             (f'{num(sc["verified"])} из {num(sc["checkable"])} отметок точек'
-              + (f' · не проверялись (нет координат) — {num(sc["no_coords"])}' if sc["no_coords"] else "")
-              if sc["checkable"] else
-              ("нечем проверить: нет координат точки и объекта" if sc["total"] else "отметок не было")),
-             sc["verified_pct"], True),
-        _kpi("Проверки бодрствования", fmt_pct(aw["ok_pct"]),
-             (f'ответ на {aw["ok"]} из {awake_total}' + (f', пропущено {aw["missed"]}' if aw["missed"] else "")
-              if awake_total else "проверок не было"), aw["ok_pct"], True),
-        _kpi("Происшествия", num(inc["total"]),
-             ("не зафиксировано" if not inc["total"] else
-              ("все закрыты" if not inc["open"] else f'закрыто {inc["closed"]}, не закрыто {inc["open"]}'))),
-    ]
-    h.append('<div class="kpis">' + "".join(tiles) + "</div></div>")
+    # ---------- 1. Ключевые показатели
+    h.append('<section class="keep">' + h2("Ключевые показатели"))
+    h.append('<div class="overview">' + _index_panel(st) + _kpi_tiles(st) + "</div></section>")
 
-    # ---------- 2. Выводы
-    cls, icon = _level_class(q["score"])
-    if q["score"] is None:
-        sh_ = st["shifts"]
-        badge_txt = ("Индекс не рассчитан — смен не было" if not sh_["count"] else
-                     f"Индекс не рассчитан — мало данных: под охраной {fmt_hours(sh_['covered_hours'])}, "
-                     f"нужно не меньше {fmt_hours(q.get('min_hours') or 8)}")
-        parts_html = ""
-    else:
-        badge_txt = f'Индекс качества охраны: {num(q["score"])} из 100 · {q["level"]}'
-        short = {"rounds": "Обходы", "awake": "Бодрствование", "starts": "Заступления",
-                 "geo": "Геолокация"}
-        parts_html = ('<div class="score-parts"><span>Составляющие индекса:</span>' + " ".join(
-            f'<span>{e(short[k])} <b>{num(q["points"][k], 1 if q["points"][k] % 1 else 0)}</b> '
-            f'из {WEIGHTS[k]}</span>' for k in WEIGHTS) + "</div>")
-    h.append('<div class="keep">' + h2("Заключение"))
-    h.append(f'<div class="summary"><span class="badge {cls}"><span class="ic">{icon}</span>'
-             f'{e(badge_txt)}</span>'
-             '<ul>' + "".join(f"<li>{e(t)}</li>" for t in conclusions(st)) + "</ul>"
-             f'{parts_html}</div></div>')
+    # ---------- 2. Заключение
+    h.append('<section class="keep">' + h2("Заключение"))
+    h.append(f'<div class="summary"><p class="lead">{e(index_sentence(st))}</p><ul>'
+             + "".join(f"<li>{e(t)}</li>" for t in conclusions(st)) + "</ul></div></section>")
 
     # ---------- 3. Обходы
-    h.append('<div class="keep">' + h2("Выполнение обходов"))
+    h.append('<section class="section">' + h2("Выполнение обходов"))
     if rd["windows_total"]:
         h.append('<div class="chart-box">'
                  f'<div class="chart-title">Доля выполненных обходов {mode_word}, %</div>'
-                 f'<div class="chart-sub">Обход засчитан, если за интервал {rd["interval_min"]} мин отмечено '
-                 f'не меньше 80% точек (сейчас — {rd["required_per_window"]} из {rd["checkpoints_active"]}). '
-                 f'Пунктир — норматив {fmt_pct(rd["target_pct"])}.</div>'
-                 + rounds_chart(buckets, rd["target_pct"]) + "</div>")
+                 f'<div class="chart-sub">Обход засчитан, если за интервал {e(rd["interval_min"])} мин '
+                 f'отмечено не меньше 80% точек (сейчас — {rd["required_per_window"]} из '
+                 f'{rd["checkpoints_active"]}).</div>'
+                 + rounds_chart(buckets, target) +
+                 '<div class="legend">'
+                 f'<span><span class="sw solid"></span>не ниже норматива {e(fmt_pct(target))}</span>'
+                 '<span><span class="sw hatch"></span>ниже норматива</span>'
+                 '<span><span class="sw line"></span>норматив</span>'
+                 '<span><span class="sw none"></span>плановых обходов не было</span>'
+                 "</div></div>")
+        h.append(_missed_table(rd))
+    elif not rd["checkpoints_active"]:
+        h.append('<p class="empty">На объекте нет активных точек обхода — электронный контроль '
+                 'обходов не ведётся.</p>')
+    elif sh["count"] and not sc["total"]:
+        h.append('<p class="empty">За период не отмечена ни одна точка обхода — выполнение обходов '
+                 'не подтверждено.</p>')
     else:
-        h.append('<p class="empty">Плановых обходов в периоде не было или на объекте нет активных точек обхода.</p>')
-    h.append("</div>")
+        h.append('<p class="empty">Плановых обходов в периоде не было.</p>')
+    h.append("</section>")
 
     # ---------- 4. Происшествия
-    h.append('<div class="section">' + h2("Происшествия"))
+    h.append('<section class="section">' + h2("Происшествия"))
     if inc["total"]:
-        h.append('<div class="two">'
-                 f'<div class="chart-box"><div class="chart-title">Происшествия {mode_word}</div>'
-                 f'<div class="chart-sub">Количество зарегистрированных происшествий</div>'
-                 + incidents_day_chart(buckets) + "</div>"
+        status_rows = "".join(
+            f'<div><span class="st st-{e(k)}"><span class="mk">{STATUS_MARK[k]}</span>{e(lbl)}</span>'
+            f'<span class="v">{inc["by_status"].get(k, 0)}</span></div>'
+            for k, lbl in (("closed", "Закрыто"), ("in_work", "В работе"), ("new", "Новые")))
+        h.append('<div class="chart-box">'
+                 f'<div class="chart-title">Происшествия {mode_word}</div>'
+                 '<div class="chart-sub">Тёмная ячейка — были происшествия (число — сколько), '
+                 'светлая — не было.</div>'
+                 + incidents_strip(buckets) + "</div>")
+        h.append('<div class="inc-top">'
                  '<div class="chart-box"><div class="chart-title">По типам</div>'
                  '<div class="chart-sub">Всего за период</div>'
-                 + incidents_kind_chart(inc["by_kind"]) + "</div></div>")
+                 + hbars([(kind_label(k), v) for k, v in inc["by_kind"].items()]) + "</div>"
+                 '<div class="chart-box"><div class="chart-title">По статусу</div>'
+                 f'<div class="chart-sub">На {e(fmt_dt(p["as_of"] if not p["complete"] else st["generated_at"]))}</div>'
+                 f'<div class="statuses">{status_rows}</div></div></div>')
         rows_html = []
         for i, it in enumerate(inc["items"], 1):
             text = (it["text"] or "").strip()
-            if len(text) > 400:
-                text = text[:397].rstrip() + "…"
+            if len(text) > INCIDENT_TEXT_LIMIT:
+                text = text[: INCIDENT_TEXT_LIMIT - 3].rstrip() + "…"
             desc = e(text) if text else '<span class="muted">без описания</span>'
             if it.get("resolution"):
                 desc += f'<div class="sub">Решение: {e(it["resolution"])}</div>'
             if it.get("guard_name"):
                 desc += f'<div class="sub">Сообщил: {e(short_name(it["guard_name"]))}</div>'
+            resolved = (f'<div class="sub">{e(fmt_dt(it["resolved_at"]))}</div>'
+                        if it.get("resolved_at") and it["status"] == "closed" else "")
             rows_html.append(
                 f'<tr><td class="n">{i}</td><td class="nw">{e(fmt_dt(it["created_at"]))}</td>'
-                f'<td>{e(it["kind_label"])}</td><td>{desc}</td>'
-                f'<td><span class="st st-{e(it["status"])}"><i></i>{e(it["status_label"])}</span>'
-                + (f'<div class="sub">{e(fmt_dt(it["resolved_at"]))}</div>' if it.get("resolved_at") and it["status"] == "closed" else "")
-                + "</td></tr>")
-        h.append('<table class="data" style="margin-top:10px"><thead><tr><th class="n">№</th>'
-                 '<th style="width:17%">Дата и время</th><th style="width:20%">Тип</th>'
-                 '<th>Описание</th><th style="width:14%">Статус</th></tr></thead><tbody>'
+                f'<td>{e(it["kind_label"])}</td><td class="wrap">{desc}</td>'
+                f'<td>{_status(it)}{resolved}</td></tr>')
+        h.append('<h3>Журнал происшествий</h3>'
+                 '<table class="data"><thead><tr><th class="n">№</th>'
+                 '<th style="width:16%">Дата и время</th><th style="width:18%">Тип</th>'
+                 '<th>Описание</th><th style="width:15%">Статус</th></tr></thead><tbody>'
                  + "".join(rows_html) + "</tbody></table>")
+        h.append('<p class="note">Статусы: ✓ — закрыто, ◐ — в работе, ● — новое (не взято в работу).</p>')
     else:
         h.append('<p class="empty">За период происшествий не зафиксировано.</p>')
-    h.append("</div>")
+    h.append("</section>")
 
     # ---------- 5. Охранники
     small = len(st["by_guard"]) <= 12  # короткую таблицу не разрываем между страницами
-    h.append(f'<div class="{"keep" if small else "section"}">' + h2("Работа охранников на объекте"))
+    h.append(f'<section class="{"keep" if small else "section"}">' + h2("Работа охранников на объекте"))
     if st["by_guard"]:
         trs = []
         for gd in st["by_guard"]:
             aw_total = gd["awake_ok"] + gd["awake_missed"]
+            below = gd["rounds_pct"] is not None and gd["rounds_pct"] < target
             trs.append(
                 f'<tr><td class="name">{e(gd["full_name"])}</td><td class="n">{gd["shifts"]}</td>'
                 f'<td class="n">{num(round(gd["hours"]))}</td>'
-                f'<td class="n">{_pct_cell(gd["rounds_pct"])}'
+                f'<td class="n{" below" if below else ""}">{_pct_cell(gd["rounds_pct"])}'
                 + (f' <span class="muted">({gd["windows_done"]}/{gd["windows_total"]})</span>' if gd["windows_total"] else "")
                 + f'</td><td class="n">{_pct_cell(gd["verified_pct"])}</td>'
                 f'<td class="n">{(str(gd["awake_ok"]) + " из " + str(aw_total)) if aw_total else "—"}</td>'
                 f'<td class="n">{gd["far_starts"] or "—"}</td></tr>')
         tot_aw = aw["ok"] + aw["missed"]
         h.append('<table class="data"><thead><tr><th>Охранник</th><th class="n">Смен</th>'
-                 '<th class="n">Часов</th><th class="n">Обходы</th><th class="n">Подтверждены геолокацией</th>'
-                 '<th class="n">Ответы на проверки</th><th class="n">Заступления вне объекта</th></tr></thead><tbody>'
+                 '<th class="n">Часов</th><th class="n">Обходы</th><th class="n">Подтверждены<br>геолокацией</th>'
+                 '<th class="n">Ответы<br>на проверки</th><th class="n">Заступления<br>вне объекта</th></tr></thead><tbody>'
                  + "".join(trs) + "</tbody>"
                  f'<tfoot><tr><td>Итого</td><td class="n">{sh["count"]}</td>'
                  f'<td class="n">{num(round(sh["guard_hours"]))}</td>'
@@ -685,64 +696,129 @@ def render_report(st: dict) -> str:
                  + f'</td><td class="n">{_pct_cell(sc["verified_pct"])}</td>'
                  f'<td class="n">{(str(aw["ok"]) + " из " + str(tot_aw)) if tot_aw else "—"}</td>'
                  f'<td class="n">{far["count"] or "—"}</td></tr></tfoot></table>')
+        notes = []
+        if any(gd["rounds_pct"] is not None and gd["rounds_pct"] < target for gd in st["by_guard"]):
+            notes.append(f"▲ — обходы ниже норматива {fmt_pct(target)}")
         if far["items"]:
             lst = "; ".join(f'{fmt_dt(x["started_at"])} — {short_name(x["full_name"])}, '
                             f'{num(x["distance_m"])} м' for x in far["items"][:12])
             more = f" и ещё {len(far['items']) - 12}" if len(far["items"]) > 12 else ""
-            h.append(f'<p class="note">Заступления дальше {obj["radius_m"]} м от объекта: {e(lst)}{more}.</p>')
+            notes.append(f"Заступления дальше {obj['radius_m']} м от объекта: {lst}{more}")
+        if notes:
+            h.append('<p class="note">' + ". ".join(e(n) for n in notes) + ".</p>")
     else:
         h.append('<p class="empty">Смен в периоде не было.</p>')
-    h.append("</div>")
+    h.append("</section>")
 
     # ---------- 6. Точки обхода
     if st["by_checkpoint"]:
         small = len(st["by_checkpoint"]) <= 15
-        h.append(f'<div class="{"keep" if small else "section"}">' + h2("Точки обхода"))
+        h.append(f'<section class="{"keep" if small else "section"}">' + h2("Точки обхода"))
         trs = []
         for i, cp in enumerate(st["by_checkpoint"], 1):
             name = e(cp["name"]) + ("" if cp["active"] else ' <span class="muted">(отключена)</span>')
+            if cp["scans_checkable"] or not cp["scans"]:
+                ver = _pct_cell(cp["verified_pct"])
+            else:
+                ver = '<span class="muted">нет координат</span>'
+            last = e(fmt_dt(cp["last_scan"])) if cp["last_scan"] else "<b>не отмечалась</b>"
             trs.append(f'<tr><td class="n">{i}</td><td>{name}</td><td class="n">{num(cp["scans"])}</td>'
-                       f'<td class="n">{_pct_cell(cp["verified_pct"]) if cp["scans_checkable"] or not cp["scans"] else '<span class="muted">нет координат</span>'}</td>'
-                       f'<td class="num" style="text-align:left">{e(fmt_dt(cp["last_scan"])) if cp["last_scan"] else "—"}</td></tr>')
+                       f'<td class="n">{ver}</td><td class="nw">{last}</td></tr>')
         h.append('<table class="data"><thead><tr><th class="n">№</th><th>Точка</th><th class="n">Отметок</th>'
-                 '<th class="n">Подтверждены геолокацией</th><th style="width:22%">Последняя отметка</th></tr></thead>'
-                 "<tbody>" + "".join(trs) + "</tbody></table></div>")
+                 '<th class="n">Подтверждены геолокацией</th><th style="width:20%">Последняя отметка</th></tr></thead>'
+                 "<tbody>" + "".join(trs) + "</tbody></table></section>")
 
     # ---------- 7. По дням
-    h.append('<div class="section">' + h2("Показатели " + mode_word))
+    h.append('<section class="section">' + h2("Показатели " + mode_word))
     trs = []
     for b in buckets:
         if b.get("future"):
             continue
         if bucket_mode == "day":
             first = b["first"]
-            label = f'{first:%d.%m.%Y}&nbsp;<span class="muted">{WEEKDAYS_SHORT[first.weekday()]}</span>'
+            wd = WEEKDAYS_SHORT[first.weekday()]
+            label = f'{first:%d.%m.%Y}&nbsp;<span class="muted">{wd}</span>'
         else:
             label = e(b["title"])
+        aw_n = b["awake_ok"] + b["awake_missed"]
+        below = b["rounds_pct"] is not None and b["rounds_pct"] < target
+        ver = round(100 * b["scans_verified"] / b["scans_checkable"], 1) if b["scans_checkable"] else None
         trs.append(
-            f'<tr><td class="nw">{label}</td><td class="n">{fmt_hours(b["hours"])}</td><td class="n">{b["shifts"]}</td>'
+            f'<tr><td class="nw">{label}</td><td class="n">{e(fmt_hours(b["hours"]))}</td>'
+            f'<td class="n">{b["shifts"] or "—"}</td>'
             f'<td class="n">{(str(b["windows_done"]) + " / " + str(b["windows_total"])) if b["windows_total"] else "—"}</td>'
-            f'<td class="n">{_pct_cell(b["rounds_pct"])}</td><td class="n">{num(b["scans"])}</td>'
-            f'<td class="n">{_pct_cell(round(100 * b["scans_verified"] / b["scans_checkable"], 1) if b["scans_checkable"] else None)}</td>'
-            f'<td class="n">{(str(b["awake_ok"] + b["awake_missed"]) + (" / " + str(b["awake_missed"]) if b["awake_missed"] else " / 0")) if (b["awake_ok"] + b["awake_missed"]) else "—"}</td>'
+            f'<td class="n{" below" if below else ""}">{_pct_cell(b["rounds_pct"])}</td>'
+            f'<td class="n">{num(b["scans"]) if b["scans"] else "—"}</td>'
+            f'<td class="n">{_pct_cell(ver)}</td>'
+            f'<td class="n">{(str(aw_n) + " / " + str(b["awake_missed"])) if aw_n else "—"}</td>'
             f'<td class="n">{b["incidents"] or "—"}</td></tr>')
-    h.append('<table class="data compact"><thead><tr><th>' + ("Дата" if bucket_mode == "day" else "Период")
-             + '</th><th class="n">Под охраной</th><th class="n">Смен</th><th class="n">Обходы, вып. / план</th>'
-             '<th class="n">Обходы, %</th><th class="n">Отметок</th><th class="n">Подтверждены</th>'
-             '<th class="n">Проверки / пропущено</th><th class="n">Происшествий</th></tr></thead><tbody>'
-             + "".join(trs) + "</tbody></table></div>")
+    if has_data and trs:
+        h.append('<table class="data compact"><thead><tr><th>' + ("Дата" if bucket_mode == "day" else "Период")
+                 + '</th><th class="n">Под<br>охраной</th><th class="n">Начато<br>смен</th>'
+                 '<th class="n">Обходы<br>вып. / план</th><th class="n">Обходы,<br>%</th>'
+                 '<th class="n">Отметок<br>точек</th><th class="n">Подтв.<br>геолок.</th>'
+                 '<th class="n">Проверки<br>всего / пропущ.</th><th class="n">Проис&shy;шествий</th></tr></thead><tbody>'
+                 + "".join(trs) + "</tbody></table>")
+        h.append(f'<p class="note">▲ и жирный шрифт — выполнение обходов ниже норматива {e(fmt_pct(target))}. '
+                 'Обход относится к дню, в котором начался его интервал; ночная смена делится между '
+                 'днями по часам.</p>')
+    else:
+        h.append('<p class="empty">Данных за период нет.</p>')
+    h.append("</section>")
 
-    # ---------- Методика и подписи
-    h.append('<div class="section">' + h2("Как рассчитаны показатели"))
+    # ---------- 8. Итоги и подписи
+    h.append('<section class="keep">' + h2("Итоги"))
+    cov = sh["coverage_pct"]
+    rows_final = [
+        ("Время под охраной",
+         f"{fmt_hours(sh['covered_hours'])}" + (f" — {fmt_pct(cov)} времени периода" if cov is not None else ""),
+         f"{sh['count']} {plural(sh['count'], 'смена', 'смены', 'смен')}, "
+         f"{sh['guards']} {plural(sh['guards'], 'охранник', 'охранника', 'охранников')}"),
+        ("Выполнение обходов",
+         f"{fmt_pct(rd['pct'])} ({rd['windows_done']} из {rd['windows_total']})" if rd["windows_total"] else "—",
+         ("" if rd["pct"] is None else
+          (f"соответствует нормативу {fmt_pct(target)}" if rd["pct"] >= target
+           else f"ниже норматива {fmt_pct(target)}"))),
+        ("Подтверждение геолокацией",
+         f"{fmt_pct(sc['verified_pct'])} ({num(sc['verified'])} из {num(sc['checkable'])})" if sc["checkable"] else "—",
+         "" if sc["checkable"] or not sc["total"] else "координаты точек не заданы"),
+        ("Проверки бодрствования",
+         f"{fmt_pct(aw['ok_pct'])} ответов ({aw['ok']} из {aw['ok'] + aw['missed']})" if aw["ok"] + aw["missed"] else "—",
+         (f"без ответа — {aw['missed']}" if aw["missed"] else ("пропусков нет" if aw["ok"] else ""))),
+        ("Заступления вне объекта",
+         f"{far['count']} из {far['starts']}" if far["starts"] else "—",
+         f"дальше {obj['radius_m']} м от объекта" if far["count"] else ""),
+        ("Происшествия", num(inc["total"]),
+         ("" if not inc["total"] else
+          ("все закрыты" if not inc["open"] else f"закрыто {inc['closed']}, не закрыто {inc['open']}"))),
+        ("Индекс качества охраны",
+         f"{num(q['score'])} из 100" if q["score"] is not None else "не рассчитан",
+         q["level"] if q["score"] is not None else ("смен не было" if not sh["count"] else "мало данных")),
+    ]
+    h.append('<table class="data final"><thead><tr><th class="n" style="width:5%">№</th>'
+             '<th style="width:32%">Показатель</th><th style="width:33%">Результат за период</th>'
+             '<th>Комментарий</th></tr></thead><tbody>'
+             + "".join(f'<tr><td class="n">{i}</td><td>{e(a)}</td><td><b>{e(b)}</b></td>'
+                       f'<td class="c">{e(c) or "—"}</td></tr>'
+                       for i, (a, b, c) in enumerate(rows_final, 1))
+             + "</tbody></table>")
+    h.append(signatures("Представитель исполнителя", agency,
+                        "Представитель заказчика", obj.get("client_name") or ""))
+    h.append("</section>")
+
+    # ---------- Приложение: методика
+    h.append('<section class="section"><h2>Приложение. Как рассчитаны показатели</h2>')
     h.append(
         '<div class="method">'
         "<p><b>Под охраной</b> — суммарное время, когда на объекте была открыта хотя бы одна смена; "
-        "одновременные смены не суммируются. Доля считается от прошедшей части периода.</p>"
-        f"<p><b>Обходы.</b> Каждая смена делится на интервалы по {rd['interval_min']} мин от момента "
+        "одновременные смены не суммируются. Доля считается от прошедшей части периода. Смена, "
+        "начатая до периода или закончившаяся после него, учитывается только в пределах периода.</p>"
+        f"<p><b>Обходы.</b> Каждая смена делится на интервалы по {e(rd['interval_min'])} мин от момента "
         f"заступления. Обход в интервале засчитан, если отмечено не меньше 80% точек, которые уже "
         f"были в работе: активных сейчас и хотя бы раз отмеченных до конца интервала, а также "
         f"отмеченных в нём самом (сейчас — {rd['required_per_window']} из {rd['checkpoints_active']}). "
-        "Неполный последний интервал смены не учитывается.</p>"
+        f"Неполный последний интервал смены не учитывается. Норматив — {e(fmt_pct(target))} "
+        "выполненных обходов.</p>"
         f"<p><b>Подтверждены геолокацией</b> — в момент отметки телефон охранника был в радиусе "
         f"{settings.checkpoint_radius_m} м от точки, а если у точки нет координат — в радиусе "
         f"объекта ({obj['radius_m']} м). Отметки, которые проверить нечем (координат нет ни у точки, "
@@ -758,13 +834,9 @@ def render_report(st: dict) -> str:
         "если подтверждены все отметки, со снижением до 0, когда подтверждена половина и меньше. "
         "Если данных по составляющей нет, она засчитывается полностью. "
         f"Если под охраной было меньше {fmt_hours(q.get('min_hours') or 8)} за период, индекс "
-        "не рассчитывается — данных для оценки слишком мало.</p>"
-        "</div></div>")
-    h.append('<div class="signs">'
-             f'<div><div>Представитель исполнителя ({e(agency)})</div><div class="line"></div>'
-             '<div class="cap">должность, подпись, Ф. И. О.</div></div>'
-             f'<div><div>Представитель клиента{(" (" + e(obj["client_name"]) + ")") if obj.get("client_name") else ""}</div>'
-             '<div class="line"></div><div class="cap">с отчётом ознакомлен: подпись, Ф. И. О., дата</div></div>'
-             "</div>")
+        "не рассчитывается — данных для оценки слишком мало. Уровни: 90 и выше — высокий, "
+        "75–89 — хороший, 60–74 — удовлетворительный, ниже 60 — требует внимания.</p>"
+        f"<p><b>Время</b> в отчёте — {e(local_time_note())}. Сутки — с 00:00 до 24:00.</p>"
+        "</div></section>")
     h.append("</main></body></html>")
     return "\n".join(h)

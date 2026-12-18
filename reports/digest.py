@@ -9,13 +9,14 @@ from shared.config import settings
 from shared.db import rows
 
 from .common import (
-    WEEKDAYS_SHORT, fmt_distance, fmt_pct, kind_short, make_period, num, pct, plural, short_name,
-    quoted, status_label,
+    WEEKDAYS_SHORT, clip_text, fmt_distance, fmt_pct, kind_short, make_period, num, pct, plural,
+    quoted, short_name, status_label,
 )
 from .stats import collect
 
 TG_LIMIT = 4096
 LIST_LIMIT = 5          # сколько строк показывать в каждом списке
+NAME_LIMIT = 60         # длинные названия объектов обрезаются: сводку читают с телефона
 ROUNDS_ALERT_PCT = 80.0  # ниже — объект попадает в «главное»
 GEO_ALERT_PCT = 70.0
 
@@ -26,8 +27,8 @@ def t(value) -> str:
 
 
 def q(name) -> str:
-    """Экранированное название в «кавычках» (без двойных кавычек)."""
-    return t(quoted(name))
+    """Экранированное название в «кавычках», в одну строку и не длиннее NAME_LIMIT."""
+    return t(quoted(clip_text(name, NAME_LIMIT)))
 
 
 def _hm(dt: datetime) -> str:
@@ -98,8 +99,8 @@ def build_digest(day) -> str:
                             f"({t(short_name(i['guard_name']))}) — <b>{t(status_label(i['status']).lower())}</b>")
     by_guard_missed = Counter((a["guard_id"], a["guard_name"], a["object_id"]) for a in missed)
     for (gid, name, oid), n in by_guard_missed.most_common():
-        problems.append(f"😴 {t(short_name(name))} не ответил на "
-                        f"{n} {plural(n, 'проверку', 'проверки', 'проверок')} бодрствования "
+        problems.append(f"😴 {t(short_name(name))}: без ответа {n} "
+                        f"{plural(n, 'проверка', 'проверки', 'проверок')} бодрствования "
                         f"({q(obj_name(oid))})")
     bad_rounds = []
     for oid, ws in obj_w.items():
@@ -115,8 +116,8 @@ def build_digest(day) -> str:
         problems.append(f"⚠️ Не закрыто {len(open_other)} "
                         f"{plural(len(open_other), 'происшествие', 'происшествия', 'происшествий')}")
     for s in far:
-        problems.append(f"📍 {t(short_name(s.guard_name))} заступил в {fmt_distance(s.start_distance_m)} "
-                        f"от {q(s.object_name)}")
+        problems.append(f"📍 {t(short_name(s.guard_name))}: заступление в "
+                        f"{fmt_distance(s.start_distance_m)} от {q(s.object_name)}")
     for oid, scs in obj_scans.items():
         chk = [s for s in scs if s["checkable"]]   # без координат точки/объекта проверить нельзя
         p = pct(sum(1 for s in chk if s["verified"]), len(chk))
@@ -178,7 +179,9 @@ def build_digest(day) -> str:
     if not awake_total:
         lines.append("Проверок не было")
     elif not missed:
-        lines.append(f"Все {awake_total} с ответом ✅")
+        lines.append("Ответ получен на единственную проверку ✅" if awake_total == 1 else
+                     f"Ответ получен на все {awake_total} "
+                     f"{plural(awake_total, 'проверку', 'проверки', 'проверок')} ✅")
     else:
         lines.append(f"Пропущено <b>{len(missed)}</b> из {awake_total}")
         items = by_guard_missed.most_common()
@@ -193,8 +196,11 @@ def build_digest(day) -> str:
     if not windows:
         lines.append("Плановых обходов не было")
     else:
-        lines.append(f"Выполнено <b>{fmt_pct(pct(w_done, len(windows)))}</b> ({w_done} из {len(windows)}), "
-                     f"просрочено {len(windows) - w_done}")
+        if w_done == len(windows):
+            lines.append(f"Выполнено <b>100%</b> ({w_done} из {len(windows)}), без просрочек ✅")
+        else:
+            lines.append(f"Выполнено <b>{fmt_pct(pct(w_done, len(windows)))}</b> ({w_done} из {len(windows)}), "
+                         f"просрочено {len(windows) - w_done}")
         overdue = []
         for oid, ws in obj_w.items():
             miss = sum(1 for w in ws if not w.done)

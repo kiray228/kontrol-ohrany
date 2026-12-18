@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,8 +16,12 @@ if os.environ.get("OXRANA_NO_DOTENV") != "1":
     load_dotenv(ROOT / ".env")
 
 # Часовой пояс. Время в базе хранится как местное время сервера, поэтому на сервере
-# с другим поясом (обычно UTC) задайте в .env TZ=Asia/Almaty. На Windows не действует:
-# там берётся пояс из настроек системы.
+# с другим поясом (обычно UTC) задайте в .env TZ=Asia/Almaty. На Windows пояс берётся из
+# настроек системы: библиотека C в Windows не понимает имена вида «Asia/Almaty» и с такой
+# переменной считает местным временем UTC (время сдвинулось бы на 5 часов назад). Поэтому
+# на Windows такое значение TZ убираем — например, если .env скопирован с сервера.
+if sys.platform == "win32" and "/" in os.environ.get("TZ", ""):
+    del os.environ["TZ"]
 if os.environ.get("TZ") and hasattr(time, "tzset"):
     time.tzset()
 

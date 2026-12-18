@@ -4,12 +4,14 @@
 """
 from __future__ import annotations
 
+import atexit
 import os
 import shutil
 import tempfile
 from pathlib import Path
 
 TMP_DIR = Path(tempfile.mkdtemp(prefix="oxrana_reports_test_"))
+atexit.register(shutil.rmtree, TMP_DIR, ignore_errors=True)
 DB_FILE = TMP_DIR / "test.db"
 os.environ["DB_PATH"] = str(DB_FILE)
 os.environ["MEDIA_DIR"] = str(TMP_DIR / "media")
@@ -40,6 +42,7 @@ def cleanup() -> None:
 def reset() -> None:
     """Пустая БД со схемой."""
     use_test_db()
+    TMP_DIR.mkdir(parents=True, exist_ok=True)   # другой модуль тестов мог уже убрать папку
     for suffix in ("", "-wal", "-shm"):
         p = Path(str(DB_FILE) + suffix)
         if p.exists():

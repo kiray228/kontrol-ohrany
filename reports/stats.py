@@ -14,8 +14,8 @@ from datetime import datetime, timedelta
 from shared.db import parse, row, rows
 
 from .common import (
-    Interval, Period, ceil_share, clip, kind_label, make_period, pct, sql_dt, status_label,
-    union_seconds,
+    Interval, Period, ceil_share, clip, kind_label, make_period, pct, seconds_by_day, sql_dt,
+    status_label, union_seconds,
 )
 
 # Окно обхода выполнено, если в нём отмечено не меньше 4/5 (80%) активных точек объекта.
@@ -125,10 +125,11 @@ def _load_active_cps(object_id: int | None) -> dict[int, set[int]]:
     return result
 
 
-def _load_first_scans(object_id: int | None) -> dict[int, datetime]:
-    """Первая отметка каждой точки за всю историю (приближение даты появления точки)."""
+def _load_first_scans(object_id: int | None) -> tuple[dict[int, datetime], set[int]]:
+    """Первая отметка каждой точки за всю историю (приближение даты появления точки)
+    и объекты, на которых хоть раз отмечали хоть одну точку (в том числе отключённую)."""
     sql = """
-        SELECT cs.checkpoint_id, MIN(cs.scanned_at) AS first_at
+        SELECT cs.checkpoint_id, c.object_id, MIN(cs.scanned_at) AS first_at
           FROM checkpoint_scans cs
           JOIN checkpoints c ON c.id = cs.checkpoint_id
     """
@@ -137,7 +138,12 @@ def _load_first_scans(object_id: int | None) -> dict[int, datetime]:
         sql += " WHERE c.object_id = ?"
         params = (object_id,)
     sql += " GROUP BY cs.checkpoint_id"
-    return {r["checkpoint_id"]: parse(r["first_at"]) for r in rows(sql, params)}
+    first: dict[int, datetime] = {}
+    with_history: set[int] = set()
+    for r in rows(sql, params):
+        first[r["checkpoint_id"]] = parse(r["first_at"])
+        with_history.add(r["object_id"])
+    return first, with_history
 
 
 def _load_shifts(period: Period, object_id: int | None) -> list[ShiftInfo]:
@@ -307,11 +313,18 @@ def collect(period: Period, object_id: int | None = None) -> Collected:
     # в окно, если она активна сейчас и впервые отмечена (за всю историю) не позже конца
     # окна, либо если её отметили в этом окне. Так добавленная сегодня точка не портит
     # отчёты за прошлые периоды.
-    first = _load_first_scans(object_id)
-    history: dict[int, list[tuple[datetime, int]]] = {
-        oid: sorted((first[cp], cp) for cp in cps if first.get(cp) is not None)
-        for oid, cps in active.items()
-    }
+    #
+    # Исключение — объект, где ни одну точку (даже отключённую) ни разу не отмечали: истории
+    # нет, и без исключения такие окна пропускались бы, а «Обходы» получали бы полный балл за
+    # то, что обходов не было вовсе. Фоновый контроль (bot/watch) на таком объекте считает обход
+    # обязательным и шлёт тревоги, поэтому и здесь в окно входят все активные точки.
+    first, with_history = _load_first_scans(object_id)
+    history: dict[int, list[tuple[datetime, int]]] = {}
+    for oid, cps in active.items():
+        if oid in with_history:
+            history[oid] = sorted((first[cp], cp) for cp in cps if first.get(cp) is not None)
+        else:
+            history[oid] = [(datetime.min, cp) for cp in sorted(cps)]
     for sh in data.shifts:
         hist = history.get(sh.object_id, [])
         scans = sorted(by_shift.get(sh.id, []))
@@ -383,11 +396,6 @@ def object_level(score: float | None) -> str:
 
 
 # ---------------------------------------------------------------- статистика объекта
-
-def _bucket_hours(intervals: list[Interval], lo: datetime, hi: datetime) -> float:
-    parts = [c for c in (clip(a, b, lo, hi) for a, b in intervals) if c]
-    return union_seconds(parts) / 3600
-
 
 def compute_object_stats(object_id: int, date_from, date_to, now: datetime | None = None) -> dict:
     try:
@@ -492,34 +500,46 @@ def compute_object_stats(object_id: int, date_from, date_to, now: datetime | Non
         by_guard.append(e)
     by_guard.sort(key=lambda e: (-e["hours"], e["full_name"]))
 
-    # --- по дням
+    # --- по дням (группировка за один проход: длинный период не должен строиться минутами)
+    def by_day(items, key) -> dict:
+        out: dict = defaultdict(list)
+        for it in items:
+            out[key(it).date()].append(it)
+        return out
+
+    day_secs = seconds_by_day(intervals)
+    day_windows = by_day(windows, lambda w: w.start)
+    day_scans = by_day(scans, lambda sc: sc["dt"])
+    day_awake = by_day(data.awake, lambda a: a["dt"])
+    day_inc = by_day(incidents, lambda i: i["dt"])
+    day_started = Counter(s.started.date() for s in shifts)
+    day_far = Counter(s.started.date() for s in far)
     daily = []
     for d in period.days:
         lo = datetime.combine(d, datetime.min.time())
-        hi = lo + timedelta(days=1)
-        hi_eff = min(hi, period.effective_end)
+        hi_eff = min(lo + timedelta(days=1), period.effective_end)
         future = lo >= period.effective_end
-        dw = [w for w in windows if lo <= w.start < hi]
+        dw = day_windows.get(d, [])
         dwd = sum(1 for w in dw if w.done)
-        ds = [s for s in scans if lo <= s["dt"] < hi]
-        da = [a for a in data.awake if lo <= a["dt"] < hi]
+        ds = day_scans.get(d, [])
+        da = day_awake.get(d, [])
+        h_day = day_secs.get(d, 0.0) / 3600
         daily.append(dict(
             date=d.isoformat(),
             future=future,
-            shifts=sum(1 for s in shifts if lo <= s.started < hi),
-            hours=round(_bucket_hours(intervals, lo, hi_eff), 2) if not future else 0.0,
-            coverage_pct=(pct(_bucket_hours(intervals, lo, hi_eff),
-                              (hi_eff - lo).total_seconds() / 3600) if not future else None),
+            shifts=day_started.get(d, 0),
+            hours=round(h_day, 2) if not future else 0.0,
+            coverage_pct=pct(h_day, (hi_eff - lo).total_seconds() / 3600) if not future else None,
             windows_total=len(dw),
             windows_done=dwd,
             rounds_pct=pct(dwd, len(dw)),
             scans=len(ds),
             scans_checkable=sum(1 for s in ds if s["checkable"]),
             scans_verified=sum(1 for s in ds if s["verified"]),
-            incidents=sum(1 for i in incidents if lo <= i["dt"] < hi),
+            incidents=len(day_inc.get(d, [])),
             awake_ok=sum(1 for a in da if a["eff_status"] == "ok"),
             awake_missed=sum(1 for a in da if a["eff_status"] == "missed"),
-            far_starts=sum(1 for s in far if lo <= s.started < hi),
+            far_starts=day_far.get(d, 0),
         ))
 
     # --- по точкам обхода

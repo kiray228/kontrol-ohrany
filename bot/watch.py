@@ -19,7 +19,7 @@ import re
 from datetime import datetime, timedelta
 
 from aiogram import Bot, F, Router
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramMigrateToChat
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
@@ -77,7 +77,12 @@ def is_rejected_text(exc: Exception) -> bool:
 # ---------- сообщения диспетчеру ----------
 
 async def _send_dispatcher(bot: Bot, chat_id: int, text: str) -> None:
-    await bot.send_message(chat_id=chat_id, text=text)
+    try:
+        await bot.send_message(chat_id=chat_id, text=text)
+    except TelegramMigrateToChat as exc:  # группа стала супергруппой — пишем в новую
+        new_id = common.follow_migration(exc)
+        await bot.send_message(chat_id=new_id, text=text)
+        await common.notice_migration(bot, new_id)
 
 
 async def notify_dispatcher(bot: Bot, text: str, event_at: datetime) -> bool:
@@ -210,8 +215,18 @@ async def process_missed(bot: Bot, chk: dict, now: datetime, *, undelivered: boo
     return True
 
 
-async def notify_round_missed(bot: Bot, item: dict, now: datetime) -> None:
-    """Тревога round_missed (сначала в БД — это и есть защита от повторов), диспетчеру, охраннику."""
+# Напоминание охраннику, не ушедшее из-за временной ошибки (сеть, 429, 5xx), повторяем
+# на следующих тиках, но не дольше этого: потом оно уже неактуально.
+GUARD_RETRY_MAX = timedelta(minutes=15)
+
+
+async def notify_round_missed(bot: Bot, item: dict, now: datetime,
+                              retry: list[dict] | None = None) -> None:
+    """Тревога round_missed (сначала в БД — это и есть защита от повторов), диспетчеру, охраннику.
+
+    retry — очередь повторов (Watcher.guard_retry): туда ложится напоминание охраннику,
+    не ушедшее из-за временной ошибки.
+    """
     svc.record_round_missed(item, now)
     _, disp_text, guard_text = svc.round_texts(item, now)
     await notify_dispatcher(bot, disp_text, now)
@@ -220,6 +235,8 @@ async def notify_round_missed(bot: Bot, item: dict, now: datetime) -> None:
             await bot.send_message(chat_id=item["tg_user_id"], text=guard_text)
         except Exception as exc:  # noqa: BLE001
             log.warning("Не удалось напомнить охраннику %s об обходе: %s", item["guard_id"], exc)
+            if retry is not None and not is_undeliverable(exc):
+                retry.append({"chat_id": item["tg_user_id"], "text": guard_text, "until": now + GUARD_RETRY_MAX})
     log.info("Пропущен обход: смена %s", item["shift_id"])
 
 
@@ -237,13 +254,16 @@ class Watcher:
         self.state = state or svc.DailyState()
         self.license_day: str | None = None      # когда уже проверяли удостоверения
         self.digest_tried_day: str | None = None  # когда пытались отправить сводку (в т. ч. неудачно)
+        self.guard_retry: list[dict] = []          # напоминания охранникам, не ушедшие с первого раза
 
     async def tick(self, now: datetime) -> None:
         steps = (
             ("повторная отправка диспетчеру", self.step_outbox),  # первой: старое раньше нового
+            ("повтор напоминаний охранникам", self.step_guard_retry),
             ("проверка бодрствования", self.step_awake),
             ("просроченные проверки", self.step_expired),
             ("пропущенные обходы", self.step_rounds),
+            ("незавершённые шаги охранников", self.step_drafts),
             ("удостоверения", self.step_licenses),
             ("утренняя сводка", self.step_digest),
         )
@@ -255,6 +275,28 @@ class Watcher:
 
     async def step_outbox(self, now: datetime) -> None:
         await flush_outbox(self.bot, now)
+
+    async def step_guard_retry(self, now: datetime) -> None:
+        """Повторяет напоминания охранникам, не ушедшие из-за временной ошибки Telegram."""
+        for item in list(self.guard_retry):
+            if now > item["until"]:
+                self.guard_retry.remove(item)
+                log.warning("Напоминание охраннику %s так и не доставлено, больше не повторяем", item["chat_id"])
+                continue
+            try:
+                await self.bot.send_message(chat_id=item["chat_id"], text=item["text"])
+            except Exception as exc:  # noqa: BLE001
+                if is_undeliverable(exc):
+                    self.guard_retry.remove(item)
+                log.warning("Повтор напоминания охраннику %s не удался: %s", item["chat_id"], exc)
+                continue
+            self.guard_retry.remove(item)
+
+    async def step_drafts(self, now: datetime) -> None:
+        """Черновик происшествия, брошенный на последнем шаге, — диспетчеру; незаконченное
+        заступление или сдача смены — напоминание охраннику (bot/guard_drafts.py)."""
+        from bot import guard_drafts  # сценарии охранника; импорт здесь, чтобы watch от них не зависел
+        await guard_drafts.process_stale_steps(self.bot, now)
 
     async def step_awake(self, now: datetime) -> None:
         cfg = self.cfg
@@ -286,7 +328,7 @@ class Watcher:
     async def step_rounds(self, now: datetime) -> None:
         for item in svc.find_missed_rounds(now, self.cfg.round_grace_min):
             try:
-                await notify_round_missed(self.bot, item, now)
+                await notify_round_missed(self.bot, item, now, self.guard_retry)
             except Exception:  # noqa: BLE001
                 log.exception("Не удалось обработать пропущенный обход, смена %s", item["shift_id"])
 
@@ -351,33 +393,75 @@ async def _edit_callback_message(bot: Bot, cb: CallbackQuery, text: str) -> None
         log.debug("Не удалось изменить сообщение проверки: %s", exc)
 
 
+async def _answer(cb: CallbackQuery, text: str, show_alert: bool = False) -> None:
+    """Ответ на нажатие без исключений: нажатие, пролежавшее в очереди, пока бот перезапускался,
+    Telegram отвергает («query is too old»), а статус проверки к этому моменту уже записан."""
+    try:
+        if show_alert:
+            await cb.answer(text, show_alert=True)
+        else:
+            await cb.answer(text)
+    except Exception as exc:  # noqa: BLE001
+        log.info("Не удалось ответить на нажатие кнопки проверки: %s", exc)
+
+
+async def _answer_current_instead(cb: CallbackQuery, bot: Bot, now: datetime, pressed: str) -> bool:
+    """Нажата старая кнопка, а есть текущая проверка без ответа: засчитываем текущую.
+
+    Так бывает, если правка старого сообщения не прошла (кнопка осталась) или проверку удалили
+    после сбоя отправки, а сообщение всё же дошло. Без этого охранник видит «Уже подтверждено»,
+    а новая проверка через несколько минут уходит диспетчеру ложной тревогой.
+    """
+    current = svc.answer_current_check(cb.from_user.id, now)
+    if current is None:
+        return False
+    ok_text = svc.awake_ok_text(now)
+    await _edit_callback_message(bot, cb, pressed or ok_text)
+    if current.get("tg_message_id") and current.get("tg_user_id"):
+        try:
+            await bot.edit_message_text(text=ok_text, chat_id=current["tg_user_id"],
+                                        message_id=current["tg_message_id"])
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Не удалось изменить сообщение проверки %s: %s", current["id"], exc)
+    await _answer(cb, "Спасибо, принято!")
+    log.info("Проверка %s подтверждена старой кнопкой", current["id"])
+    return True
+
+
 async def handle_awake_callback(cb: CallbackQuery, bot: Bot, now: datetime) -> str:
     """Нажатие «✅ Я на посту». Возвращает результат (svc.ANSWER_*), удобно для тестов."""
     raw_id = (cb.data or "")[len(CALLBACK_PREFIX):]
     if not re.fullmatch(r"[0-9]{1,18}", raw_id):  # 19+ цифр не влезут в INTEGER SQLite
-        await cb.answer("Кнопка устарела.")
+        await _answer(cb, "Кнопка устарела.")
         return svc.ANSWER_NOT_FOUND
     check_id = int(raw_id)
     grace_from = _started_at if in_startup_grace(now, _started_at) else None
     result, chk = svc.answer_check(check_id, cb.from_user.id, now, accept_expired_before=grace_from)
+    if result in (svc.ANSWER_NOT_FOUND, svc.ANSWER_ALREADY_OK, svc.ANSWER_MISSED, svc.ANSWER_CANCELLED):
+        # старая кнопка: если есть текущая проверка без ответа — засчитываем её
+        pressed = {svc.ANSWER_ALREADY_OK: svc.awake_ok_text(parse(chk["answered_at"]) or now) if chk else "",
+                   svc.ANSWER_MISSED: svc.AWAKE_TIMEOUT_TEXT,
+                   svc.ANSWER_CANCELLED: svc.AWAKE_CANCELLED_TEXT}.get(result, "")
+        if await _answer_current_instead(cb, bot, now, pressed):
+            return svc.ANSWER_OK
     if result == svc.ANSWER_OK:
         await _edit_callback_message(bot, cb, svc.awake_ok_text(now))
-        await cb.answer("Спасибо, принято!")
+        await _answer(cb, "Спасибо, принято!")
     elif result == svc.ANSWER_ALREADY_OK:
-        await cb.answer("Уже подтверждено.")
+        await _answer(cb, "Уже подтверждено.")
     elif result == svc.ANSWER_NOT_OWNER:
-        await cb.answer("Эта проверка адресована другому охраннику.", show_alert=True)
+        await _answer(cb, "Эта проверка адресована другому охраннику.", show_alert=True)
     elif result == svc.ANSWER_NOT_FOUND:
-        await cb.answer("Проверка не найдена.", show_alert=True)
+        await _answer(cb, "Проверка не найдена.", show_alert=True)
     elif result == svc.ANSWER_CANCELLED:
         await _edit_callback_message(bot, cb, svc.AWAKE_CANCELLED_TEXT)
-        await cb.answer("Смена уже сдана, проверка не нужна.")
+        await _answer(cb, "Смена уже сдана, проверка не нужна.")
     else:
         if result == svc.ANSWER_LATE:  # дедлайн прошёл, а фоновый цикл ещё не успел — поднимаем тревогу сами
             await process_missed(bot, chk, now)
         else:
             await _edit_callback_message(bot, cb, svc.AWAKE_TIMEOUT_TEXT)
-        await cb.answer("Время вышло, диспетчер уже уведомлён.", show_alert=True)
+        await _answer(cb, "Время вышло, диспетчер уже уведомлён.", show_alert=True)
     return result
 
 

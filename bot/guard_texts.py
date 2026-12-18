@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from html import escape, unescape
 
 from shared.config import settings
@@ -97,6 +98,15 @@ def dmhm(ts: str | None) -> str:
     return dt.strftime("%d.%m %H:%M") if dt else "—"
 
 
+def when(ts: str | None, now: datetime | None = None) -> str:
+    """'08:16', а если не сегодня — '16.12 20:00' (ночная смена, забытая смена)."""
+    dt = parse(ts)
+    if dt is None:
+        return "—"
+    today = (now or datetime.now()).date()
+    return dt.strftime("%H:%M") if dt.date() == today else dt.strftime("%d.%m %H:%M")
+
+
 def guard_contact(name: str | None, phone: str | None = None, username: str | None = None) -> str:
     parts = [f"<b>{hc(name)}</b>"]
     if username:
@@ -119,17 +129,86 @@ HELP_TEXT = (
     "📍 <b>Обход</b> — на каждой точке наведите камеру телефона на QR-код "
     "(или приложите телефон к NFC-метке) и откройте ссылку. Бот отметит точку, "
     "затем нажмите «📍 Отправить геолокацию».\n\n"
-    f"{BTN_INCIDENT} — выберите категорию, пришлите текст, фото, видео или голосовое.\n\n"
+    f"{BTN_INCIDENT} — выберите категорию, пришлите текст, фото, видео или голосовое. "
+    "Можно сразу прислать фото или видео — бот спросит категорию.\n\n"
     f"{BTN_SOS} — мгновенный сигнал диспетчеру. Потом отправьте геолокацию.\n\n"
     f"{BTN_MY_SHIFT} — сводка по текущей смене.\n"
     f"{BTN_END_SHIFT} — завершение смены с итогом.\n\n"
     "Ночью бот может спрашивать «Вы на посту?» — отвечайте кнопкой сразу.\n"
-    "Геолокацию отправляйте только кнопкой, пересланную бот не примет."
+    "Геолокацию отправляйте только кнопкой, пересланную бот не примет. Если кнопка не срабатывает, "
+    "включите на телефоне геолокацию (GPS) и разрешите её для Telegram.\n"
+    f"«{BTN_CANCEL}» или /cancel — прервать текущее действие."
 )
 
-NO_STEP = "🤷 Действие не найдено (возможно, бот перезапускался) — начните заново."
+# Шаг сценария не найден: данные шага потерялись или сообщение пришло не к месту.
+NO_STEP = "🤷 Бот сейчас этого не ждёт. Если действие не завершилось, начните его заново кнопкой в меню."
+
+NOTHING_TO_CANCEL = "Отменять нечего — вы в главном меню."
+
+MENU_HINT = "Выберите действие кнопкой внизу экрана 👇"
 
 DELIVERY_FAILED = "⚠️ Не удалось доставить диспетчеру — позвоните по телефону."
+
+# Что делать, если геолокация не отправляется (охранник застрял на шаге с геолокацией).
+LOCATION_HELP = (
+    "Если кнопка не срабатывает: включите на телефоне геолокацию (GPS), разрешите её для Telegram "
+    "и нажмите кнопку ещё раз. С компьютера геолокацию не отправить — только с телефона."
+)
+
+SHIFT_LOCATION_ASK = f"📍 Теперь отправьте геолокацию кнопкой «{BTN_SEND_LOCATION}» — после этого смена начнётся."
+
+INCIDENT_LOCATION_ASK = (f"📍 Последний шаг: отправьте геолокацию места кнопкой «{BTN_SEND_LOCATION}» "
+                         f"или нажмите «{BTN_SKIP}» — после этого происшествие уйдёт диспетчеру.")
+
+INCIDENT_DESCRIBE_ASK = ("✍️ Опишите, что произошло, одним сообщением: текст, фото с подписью, "
+                         "видео или голосовое.")
+
+
+def ask_location_again(what: str, alternative: str) -> str:
+    """Охранник прислал не геолокацию на шаге с геолокацией: что нажать и что делать, если не выходит."""
+    return f"📍 {what} Нажмите «{BTN_SEND_LOCATION}» внизу экрана или «{alternative}».\n\n{LOCATION_HELP}"
+
+
+def already_done(text: str) -> str:
+    """Повторное нажатие («Пропустить», геолокация) после завершённого шага."""
+    return f"{text} Повторять не нужно."
+
+
+def content_first(label: str, note: str = "", *, on_shift: bool = True) -> str:
+    """Фото/видео/текст без начатого происшествия: предлагаем оформить его происшествием."""
+    text = (f"{note}📎 Получено: {label}. Если это происшествие, выберите категорию — "
+            f"и оно уйдёт диспетчеру. Если нет, нажмите «{BTN_CANCEL}».")
+    if label == "фото" and not on_shift:
+        text += f"\nСелфи для заступления на смену отправляют после кнопки «{BTN_START_SHIFT}»."
+    return text
+
+
+def media_note(label: str, reason: str) -> str:
+    """Файл не сохранён в карточку происшествия: диспетчер получит его пересылкой."""
+    why = f"{reason} — это лимит Telegram для ботов" if "20 МБ" in reason else reason
+    return (f"⚠️ {label.capitalize()} не сохранено в карточку ({why}). "
+            "Диспетчер получит оригинал пересылкой.\n\n")
+
+
+def draft_autosent(inc_id: int, delivered: bool, minutes: int) -> str:
+    """Черновик происшествия отправлен фоновой проверкой: охранник не завершил последний шаг."""
+    if delivered:
+        head = f"⚠️ Происшествие №{inc_id} отправлено диспетчеру без геолокации: вы не ответили {minutes} мин."
+    else:
+        head = f"⚠️ Происшествие №{inc_id} сохранено без геолокации, но не дошло до диспетчера.\n{DELIVERY_FAILED}"
+    return head + "\nЕсли нужно, отправьте геолокацию места сейчас — она добавится к происшествию."
+
+
+DRAFT_SAVE_FAILED = ("⚠️ Происшествие, которое вы начали описывать, не удалось сохранить. "
+                     "Позвоните диспетчеру и расскажите, что случилось.")
+
+
+REMIND_SHIFT_SELFIE = "⏳ Смена ещё не начата: пришлите селфи на посту (фото с камеры телефона)."
+REMIND_SHIFT_START = ("⏳ Смена ещё не начата: бот ждёт вашу геолокацию.\n"
+                      f"Нажмите «{BTN_SEND_LOCATION}» внизу экрана.\n\n{LOCATION_HELP}")
+REMIND_SHIFT_END_LOCATION = (f"⏳ Смена ещё не сдана: нажмите «{BTN_SEND_LOCATION}» "
+                             f"или «{BTN_SKIP}».")
+REMIND_SHIFT_END_NOTE = f"⏳ Смена ещё не сдана: напишите заметку о смене или нажмите «{BTN_SKIP}»."
 
 
 DISABLED = "⛔️ Ваш профиль в системе отключён. Обратитесь к руководителю."
@@ -164,7 +243,7 @@ def how_scan_text() -> str:
 def welcome(guard: dict, shift: dict | None) -> str:
     text = f"👋 Здравствуйте, <b>{hc(guard['full_name'])}</b>!\n"
     if shift:
-        text += f"🟢 Вы на смене: <b>{hc(shift['object_name'])}</b> с {hm(shift['started_at'])}."
+        text += f"🟢 Вы на смене: <b>{hc(shift['object_name'])}</b> с {when(shift['started_at'])}."
     else:
         text += f"Сейчас вы не на смене. Чтобы начать, нажмите «{BTN_START_SHIFT}»."
     return text
@@ -250,19 +329,28 @@ def scan_location_reply(res: dict) -> str:
         return f"✅ Точка «{name}» подтверждена ({fmt_distance(res['distance_m'])} от точки)."
     if res["far"]:
         return (f"⚠️ Вы в {fmt_distance(res['distance_m'])} от точки «{name}» "
-                f"(допустимо {res['radius_m']} м). Отметка не подтверждена, диспетчер уведомлён.")
+                f"(допустимо {res['radius_m']} м). Отметка не подтверждена, диспетчер уведомлён.\n"
+                "Если вы у точки, подождите полминуты, чтобы телефон точнее определил место, "
+                "и отсканируйте метку ещё раз.")
     return (f"📍 Геолокация получена, но у точки «{name}» и объекта не заданы координаты: "
             "отметка сохранена без проверки и в обход не засчитана. Сообщите руководителю.")
 
 
-def checkpoint_far_dispatcher(res: dict, guard: dict) -> str:
+def accuracy_note(accuracy: float | None) -> str:
+    """Точность GPS телефона, если Telegram её сообщил: диспетчеру проще отличить сбой GPS от обмана."""
+    if not accuracy:
+        return ""
+    return f", точность GPS ±{fmt_distance(accuracy)}"
+
+
+def checkpoint_far_dispatcher(res: dict, guard: dict, accuracy: float | None = None) -> str:
     scan = res["scan"]
     ref = "точки" if res["ref"] == "checkpoint" else "объекта"
     return (f"⚠️ <b>Точка отмечена не на месте</b>\n"
             f"{guard_contact(guard['full_name'], guard.get('phone'), guard.get('tg_username'))}\n"
             f"🏢 {h(scan['object_name'])}, точка «{h(scan['checkpoint_name'])}»\n"
-            f"📏 {fmt_distance(res['distance_m'])} от {ref} (допустимо {res['radius_m']} м), "
-            f"{hm(scan['scanned_at'])}")
+            f"📏 {fmt_distance(res['distance_m'])} от {ref} (допустимо {res['radius_m']} м"
+            f"{accuracy_note(accuracy)}), {hm(scan['scanned_at'])}")
 
 
 # ---------- смена ----------
@@ -279,7 +367,7 @@ def shift_started_guard(res: dict) -> str:
     return text
 
 
-def shift_started_dispatcher(res: dict) -> str:
+def shift_started_dispatcher(res: dict, accuracy: float | None = None) -> str:
     s = res["shift"]
     text = (f"🟢 <b>Заступление на смену</b>\n"
             f"{guard_contact(s['guard_name'], s['guard_phone'], s['guard_username'])}\n"
@@ -287,8 +375,22 @@ def shift_started_dispatcher(res: dict) -> str:
             f"🕐 {dmhm(s['started_at'])}\n"
             f"📏 До объекта: {fmt_distance(res['distance_m'])}")
     if res["far"]:
-        text += f"\n⚠️ <b>Далеко от объекта</b> (допустимо {res['radius_m']} м)"
+        text += f"\n⚠️ <b>Далеко от объекта</b> (допустимо {res['radius_m']} м{accuracy_note(accuracy)})"
     return text
+
+
+def already_on_shift(shift: dict) -> str:
+    """«Заступить на смену», а смена уже открыта (возможно, прошлую забыли сдать)."""
+    text = f"Вы уже на смене: <b>{hc(shift['object_name'])}</b> с {when(shift['started_at'])}."
+    started = parse(shift["started_at"])
+    if started is not None and started.date() != datetime.now().date():
+        text += f"\nЕсли прошлую смену забыли сдать, нажмите «{BTN_END_SHIFT}», затем заступите заново."
+    return text
+
+
+def end_confirm_text(shift: dict, duration: str) -> str:
+    return (f"🔴 Сдать смену на объекте <b>{hc(shift['object_name'])}</b>?\n"
+            f"Смена идёт с {when(shift['started_at'])} ({duration}).")
 
 
 def summary_text(sm: dict, title: str = "📋 Моя смена") -> str:

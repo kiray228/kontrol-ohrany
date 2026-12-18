@@ -314,6 +314,26 @@ def answer_check(check_id: int, tg_user_id: int, now: datetime,
     return ANSWER_LATE, fresh
 
 
+def answer_current_check(tg_user_id: int, now: datetime) -> dict | None:
+    """Охранник нажал старую кнопку «Я на посту» (та проверка уже обработана или удалена после
+    сбоя отправки), а у него есть текущая проверка без ответа и срок ещё не вышел. Нажатие
+    показывает, что он на посту, — засчитываем текущую, иначе она уйдёт ложной тревогой.
+    Возвращает засчитанную проверку или None."""
+    chk = row(_CHECK_SQL + " WHERE g.tg_user_id = ? AND c.status = 'pending' AND c.deadline_at >= ?"
+                           " AND s.ended_at IS NULL ORDER BY c.sent_at DESC, c.id DESC LIMIT 1",
+              (tg_user_id, fmt(now)))
+    if chk is None:
+        return None
+    with get_conn() as c:
+        cur = c.execute("UPDATE awake_checks SET status = 'ok', answered_at = ?"
+                        " WHERE id = ? AND status = 'pending' AND deadline_at >= ?",
+                        (fmt(now), chk["id"], fmt(now)))
+    if cur.rowcount != 1:
+        return None
+    chk.update(status="ok", answered_at=fmt(now))
+    return chk
+
+
 def awake_question_text(timeout_min: int) -> str:
     return f"🔔 Проверка: подтвердите, что вы на посту\nНажмите кнопку в течение {timeout_min} мин."
 

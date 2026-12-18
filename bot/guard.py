@@ -1,19 +1,25 @@
 """Сценарии охранника в Telegram. ВЛАДЕЛЕЦ: сессия «Бот охранника». См. CONTRACT.md.
 
-Работа с БД — bot/guard_service.py, тексты — bot/guard_texts.py.
+Работа с БД — bot/guard_service.py, тексты — bot/guard_texts.py, брошенные на полпути
+шаги (черновик происшествия, незаконченное заступление и сдача смены) — bot/guard_drafts.py.
 
 Порядок обработчиков важен:
   * `router` (любые чаты): /chatid и кнопки диспетчера `inc:*`;
   * `private` (только личка): охранника отключили посреди шага, /start, отмена, SOS,
     кнопки меню (сбрасывают текущий шаг, черновик происшествия сохраняют), callback'и `g:*`,
-    шаги сценариев (FSM), геолокация без шага, запасной ответ меню;
+    шаги сценариев (FSM), без шага: геолокация, «Пропустить», фото/видео/файл (предлагаем
+    оформить происшествие), запасной ответ меню;
   * `tail` (любые чаты, последним): прочие callback'и — «Кнопка устарела».
 Callback'и `awake:*` и команду /awake_now не перехватываем: это роутер watch.
+
+Ответы на нажатия — через answer_cb (без исключений: нажатие после перезапуска бота Telegram
+отвергает), повторные нажатия после завершённого шага узнаются по отметке mark_done.
 """
 from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware, Bot, F, Router
@@ -36,7 +42,9 @@ from aiogram.types import (
 from bot import common
 from bot import guard_service as svc
 from bot import guard_texts as T
+from bot import watch_service
 from shared.config import settings
+from shared.db import parse
 
 log = logging.getLogger(__name__)
 
@@ -238,6 +246,75 @@ async def edit_callback_text(cb: CallbackQuery, text: str) -> None:
             log.debug("Не удалось отредактировать сообщение", exc_info=True)
 
 
+async def answer_cb(cb: CallbackQuery, text: str | None = None, show_alert: bool = False) -> None:
+    """Ответ на нажатие кнопки без исключений.
+
+    Нажатие, сделанное пока бот перезапускался, приходит позже, и Telegram отвечает
+    «query is too old». Исключение оборвало бы обработчик посередине: шаг уже сменился,
+    а охранник не получил бы следующую подсказку (например, «сделайте селфи»).
+    """
+    try:
+        await cb.answer(text, show_alert=show_alert)
+    except TelegramAPIError as e:
+        log.info("Не удалось ответить на нажатие кнопки: %s", e)
+
+
+async def answer_unregistered(cb: CallbackQuery) -> None:
+    """Кнопку нажал не привязанный или отключённый охранник."""
+    former = svc.former_guard_by_tg(cb.from_user.id)
+    await answer_cb(cb, T.DISABLED if former else T.NOT_REGISTERED, show_alert=True)
+
+
+async def reply_safe(message: Message, text: str, **kwargs: Any) -> None:
+    """Ответ охраннику, сбой которого не должен сорвать следующий шаг (уведомление диспетчера)."""
+    try:
+        await message.answer(text, **kwargs)
+    except TelegramAPIError:
+        log.exception("Не удалось ответить охраннику в чат %s", message.chat.id)
+
+
+async def notify_dispatcher(bot: Bot, text: str, *, media_path: str | None = None,
+                            media_type: str | None = None,
+                            loc: tuple[float, float] | None = None) -> bool:
+    """Заступление, сдача смены, точка не на месте — в чат диспетчеров (и геолокация, если loc).
+
+    Если чат недоступен (сеть, 429, 5xx), текст ложится в очередь dispatch_outbox: фоновый
+    цикл (bot/watch.py) дошлёт его с пометкой о задержке. SOS и происшествия сюда не идут
+    (CONTRACT.md): при недоставке охраннику сразу говорят позвонить.
+    """
+    sent = await common.to_dispatcher(bot, text, media_path=media_path, media_type=media_type)
+    if sent is not None:
+        if loc:
+            await common.location_to_dispatcher(bot, *loc)
+        return True
+    if settings.dispatcher_chat_id:
+        queued = text + (f"\n📍 Геолокация: {loc[0]:.6f}, {loc[1]:.6f} — "
+                         f"https://maps.google.com/?q={loc[0]:.6f},{loc[1]:.6f}" if loc else "")
+        try:
+            watch_service.outbox_add(queued, datetime.now(), "не удалось отправить сразу (см. журнал бота)")
+        except Exception:
+            log.exception("Не удалось поставить сообщение диспетчеру в очередь")
+    return False
+
+
+# Повторное нажатие после завершённого шага («Пропустить» дважды, вторая геолокация):
+# в данных FSM (шага уже нет) остаётся отметка «что сделано», и бот отвечает «уже сделано»,
+# а не «начните заново» — иначе охранник повторит и создаст второе происшествие.
+DONE_TTL = timedelta(minutes=svc.PENDING_LOCATION_MIN)
+
+
+async def mark_done(state: FSMContext, text: str, **extra: Any) -> None:
+    await state.set_state(None)
+    await state.set_data({"done": text, "done_at": svc.as_ts(), **extra})
+
+
+def recent_done(data: dict[str, Any]) -> dict[str, Any] | None:
+    at = parse(data.get("done_at")) if data.get("done") else None
+    if at is None:
+        return None
+    return data if timedelta(0) <= svc.as_dt() - at <= DONE_TTL else None
+
+
 def _not_awake(message: Message) -> bool:
     """Команды /awake* — это роутер watch, их не трогаем."""
     return not (message.text or "").startswith("/awake")
@@ -246,15 +323,17 @@ def _not_awake(message: Message) -> bool:
 # ---------- происшествие: сохранение и черновики ----------
 
 async def save_incident(bot: Bot, chat_id: int, guard: dict, data: dict[str, Any],
-                        loc: tuple[float, float] | None) -> tuple[dict, bool]:
+                        loc: tuple[float, float] | None, at: str | None = None) -> tuple[dict, bool]:
     """Создаёт происшествие из данных сценария и отправляет его диспетчеру.
 
     Оригиналы, которые бот не сохранил (остальные фото альбома, файл больше 20 МБ),
-    копируются диспетчеру следующими сообщениями. Возвращает (происшествие, доставлено_ли).
+    копируются диспетчеру следующими сообщениями. at — время происшествия, если не сейчас
+    (черновик, отправленный фоновой проверкой). Возвращает (происшествие, доставлено_ли).
     """
     inc = svc.create_incident(
         guard["id"], data["kind"], text=data.get("text"), media_path=data.get("media_path"),
         media_type=data.get("media_type"), lat=loc[0] if loc else None, lon=loc[1] if loc else None,
+        now=at,
     )
     originals = [int(m) for m in data.get("originals") or []]
     card = T.incident_dispatcher(inc, caption=bool(inc["media_path"]), attachments=len(originals),
@@ -317,31 +396,32 @@ async def incident_action(cb: CallbackQuery, bot: Bot) -> None:
     parts = (cb.data or "").split(":")
     incident_id = parse_id(parts[2]) if len(parts) == 3 else None
     if incident_id is None or parts[1] not in ("work", "close"):
-        await cb.answer("Неизвестная кнопка")
+        await answer_cb(cb, "Неизвестная кнопка")
         return
     action = parts[1]
     chat_id = cb.message.chat.id if cb.message else None
     if settings.dispatcher_chat_id and chat_id != settings.dispatcher_chat_id:
-        await cb.answer("Эта кнопка работает только в чате диспетчеров.", show_alert=True)
+        await answer_cb(cb, "Эта кнопка работает только в чате диспетчеров.", show_alert=True)
         return
     # В группе диспетчеров все, кроме охранников с обычной ролью, считаются диспетчерами.
     presser = svc.guard_by_tg(cb.from_user.id)
     if presser is not None and (presser.get("role") or "guard") == "guard":
-        await cb.answer(T.DISPATCHER_ONLY, show_alert=True)
+        await answer_cb(cb, T.DISPATCHER_ONLY, show_alert=True)
         return
     by = who(cb.from_user)
     inc, result = svc.set_incident_status(incident_id, action, by, by_tg_user_id=cb.from_user.id)
     if inc is None:
-        await cb.answer("Происшествие не найдено.", show_alert=True)
+        await answer_cb(cb, "Происшествие не найдено (возможно, удалено в веб-панели).", show_alert=True)
+        await _refresh_markup(cb, None)      # кнопки, которые никуда не ведут, убираем
         return
     # Карточка всегда перестраивается из БД: статус и полная история нажатий.
     await _render_card(cb, inc)
     if result != "ok":
         note = {"same": "Уже в работе." if action == "work" else "Уже закрыто.",
                 "closed": "Происшествие уже закрыто."}.get(result, "Статус не изменён.")
-        await cb.answer(note)
+        await answer_cb(cb, note)
         return
-    await cb.answer("Взято в работу." if action == "work" else "Закрыто.")
+    await answer_cb(cb, "Взято в работу." if action == "work" else "Закрыто.")
     if inc.get("guard_tg_user_id"):
         kind = T.h(svc.KIND_TITLES.get(inc["kind"], inc["kind"]))
         text = (f"🛠 Диспетчер взял в работу происшествие №{inc['id']} ({kind})."
@@ -476,16 +556,18 @@ async def cmd_cancel(message: Message, state: FSMContext, guard: dict | None) ->
     elif message.text == T.BTN_MENU:
         text = "Главное меню."
     else:
-        text = T.NO_STEP          # «Отмена» без шага: например, бот перезапускался
+        text = T.NOTHING_TO_CANCEL
     await message.answer(text, reply_markup=menu_for(guard))
 
 
 @private.callback_query(F.data == "g:cancel")
-async def cb_cancel(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: dict | None) -> None:
+async def cb_cancel(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: dict | None,
+                    retired: dict | None) -> None:
     await state.clear()
     await edit_callback_text(cb, "Действие отменено.")
-    await cb.answer()
-    await send_to_user(bot, cb.from_user.id, "Главное меню.", reply_markup=menu_for(guard))
+    await answer_cb(cb)
+    # отключённому на посту — его клавиатуру «Сдать смену / SOS», а не пустую
+    await send_to_user(bot, cb.from_user.id, "Главное меню.", reply_markup=menu_for(guard or retired))
 
 
 # ====================================================================
@@ -524,8 +606,8 @@ async def sos_pressed(message: Message, state: FSMContext, bot: Bot, guard: dict
     await rescue_incident_draft(bot, message.chat.id, guard, prev_state, prev_data)
 
 
-async def attach_sos_location(message: Message, bot: Bot, guard: dict, incident_id: int,
-                              loc: tuple[float, float]) -> None:
+async def attach_sos_location(message: Message, state: FSMContext, bot: Bot, guard: dict,
+                              incident_id: int, loc: tuple[float, float]) -> None:
     try:
         inc = svc.set_incident_location(incident_id, *loc, guard_id=guard["id"])
     except svc.GuardError as e:
@@ -533,6 +615,7 @@ async def attach_sos_location(message: Message, bot: Bot, guard: dict, incident_
         return
     sent = await common.to_dispatcher(bot, T.sos_location_dispatcher(inc))
     await common.location_to_dispatcher(bot, *loc)
+    await mark_done(state, "📍 Диспетчер уже получил вашу геолокацию к SOS.")
     text = ("📍 Диспетчер получил вашу геолокацию. Оставайтесь на связи." if sent is not None
             else f"📍 Геолокация записана.\n{T.DELIVERY_FAILED}")
     await message.answer(text, reply_markup=menu_for(guard))
@@ -551,8 +634,7 @@ async def start_shift_pressed(message: Message, state: FSMContext, bot: Bot, gua
         return
     shift = svc.open_shift(guard["id"])
     if shift:
-        await message.answer(f"Вы уже на смене: <b>{T.h(shift['object_name'])}</b> "
-                             f"с {T.hm(shift['started_at'])}.", reply_markup=main_menu(True))
+        await message.answer(T.already_on_shift(shift), reply_markup=main_menu(True))
         return
     await ask_object(message, state, guard)
 
@@ -630,13 +712,19 @@ async def end_shift_pressed(message: Message, state: FSMContext, bot: Bot, guard
         await message.answer("Вы сейчас не на смене.", reply_markup=main_menu(False))
         return
     await enter(state, ShiftEnd.confirm, shift_id=shift["id"])
-    duration = svc.fmt_duration(svc.as_dt() - svc.as_dt(shift["started_at"]))
-    kb = InlineKeyboardMarkup(inline_keyboard=[
+    await ask_end_confirm(message, shift)
+
+
+def end_confirm_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✅ Да, сдать смену", callback_data="g:end:yes")],
         [InlineKeyboardButton(text="↩️ Нет, продолжаю", callback_data="g:end:no")],
     ])
-    await message.answer(f"🔴 Сдать смену на объекте <b>{T.h(shift['object_name'])}</b>?\n"
-                         f"Смена идёт с {T.hm(shift['started_at'])} ({duration}).", reply_markup=kb)
+
+
+async def ask_end_confirm(message: Message, shift: dict) -> None:
+    duration = svc.fmt_duration(svc.as_dt() - svc.as_dt(shift["started_at"]))
+    await message.answer(T.end_confirm_text(shift, duration), reply_markup=end_confirm_kb())
 
 
 # ====================================================================
@@ -646,10 +734,10 @@ async def end_shift_pressed(message: Message, state: FSMContext, bot: Bot, guard
 @private.callback_query(F.data == "g:objlist")
 async def cb_object_list(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: dict | None) -> None:
     if guard is None:
-        await cb.answer(T.NOT_REGISTERED, show_alert=True)
+        await answer_unregistered(cb)
         return
     if svc.open_shift(guard["id"]):
-        await cb.answer("Вы уже на смене.", show_alert=True)
+        await answer_cb(cb, "Вы уже на смене.", show_alert=True)
         return
     await leave_flow(cb, state, bot, guard)
     await state.set_state(ShiftStart.object)
@@ -660,28 +748,33 @@ async def cb_object_list(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: 
                                        reply_markup=objects_kb(objects))
         except TelegramAPIError:
             log.debug("Не удалось показать список объектов", exc_info=True)
-    await cb.answer()
+    await answer_cb(cb)
 
 
 @private.callback_query(F.data.startswith("g:obj:"))
 async def cb_object_chosen(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: dict | None) -> None:
     if guard is None:
-        await cb.answer(T.NOT_REGISTERED, show_alert=True)
+        await answer_unregistered(cb)
         return
     if svc.open_shift(guard["id"]):
-        await cb.answer("Вы уже на смене.", show_alert=True)
+        await answer_cb(cb, "Вы уже на смене.", show_alert=True)
         if (await state.get_state() or "").startswith("ShiftStart"):
             await state.clear()        # другие шаги (например, черновик происшествия) не трогаем
         return
     object_id = parse_id((cb.data or "").split(":")[-1])
     obj = svc.get_object(object_id) if object_id is not None else None
     if obj is None or not obj["active"]:
-        await cb.answer("Объект недоступен, выберите другой.", show_alert=True)
+        await answer_cb(cb, "Объект недоступен, выберите другой.", show_alert=True)
+        return
+    if (await state.get_state() == ShiftStart.selfie.state
+            and (await state.get_data()).get("object_id") == obj["id"]):
+        # повторное нажатие той же кнопки: второй раз «сделайте селфи» не присылаем
+        await answer_cb(cb, "Объект уже выбран — пришлите селфи.")
         return
     await leave_flow(cb, state, bot, guard)
     await enter(state, ShiftStart.selfie, object_id=obj["id"])
     await edit_callback_text(cb, f"🏢 Объект: <b>{T.h(obj['name'])}</b>")
-    await cb.answer()
+    await answer_cb(cb)
     await send_to_user(bot, cb.from_user.id,
                        "🤳 Сделайте селфи на посту и отправьте его сюда (только фото).",
                        reply_markup=cancel_kb())
@@ -690,29 +783,38 @@ async def cb_object_chosen(cb: CallbackQuery, state: FSMContext, bot: Bot, guard
 @private.callback_query(F.data.startswith("g:inc:"))
 async def cb_incident_kind(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: dict | None) -> None:
     if guard is None:
-        await cb.answer(T.NOT_REGISTERED, show_alert=True)
+        await answer_unregistered(cb)
         return
     kind = (cb.data or "").split(":")[-1]
     if kind not in svc.INCIDENT_KINDS:
-        await cb.answer("Неизвестная категория.")
+        await answer_cb(cb, "Неизвестная категория.")
         return
-    if await state.get_state() == IncidentFlow.location.state:
+    st, data = await state.get_state(), await state.get_data()
+    title = T.h(svc.INCIDENT_KINDS[kind])
+    if st == IncidentFlow.location.state:
         # Описание уже прислано: меняем только категорию черновика, а не начинаем заново.
         await state.update_data(kind=kind)
-        await edit_callback_text(cb, f"⚠️ Категория: <b>{T.h(svc.INCIDENT_KINDS[kind])}</b>")
-        await cb.answer("Категория изменена.")
-        await send_to_user(bot, cb.from_user.id,
-                           f"Категория изменена на «{T.h(svc.INCIDENT_KINDS[kind])}». "
-                           f"📍 Отправьте геолокацию места или нажмите «{T.BTN_SKIP}».",
+        await edit_callback_text(cb, f"⚠️ Категория: <b>{title}</b>")
+        await answer_cb(cb, "Категория изменена.")
+        await send_to_user(bot, cb.from_user.id, f"Категория изменена на «{title}».\n{T.INCIDENT_LOCATION_ASK}",
                            reply_markup=location_kb(skip=True))
+        return
+    if st == IncidentFlow.kind.state and data.get("content"):
+        # Описание прислали раньше категории (или фото без кнопки «Происшествие»): сразу к геолокации.
+        await state.update_data(kind=kind)
+        await state.set_state(IncidentFlow.location)
+        await edit_callback_text(cb, f"⚠️ Категория: <b>{title}</b>")
+        await answer_cb(cb)
+        await send_to_user(bot, cb.from_user.id, T.INCIDENT_LOCATION_ASK, reply_markup=location_kb(skip=True))
+        return
+    if st == IncidentFlow.content.state and data.get("kind") == kind:
+        await answer_cb(cb, "Категория уже выбрана — опишите, что произошло.")   # повторное нажатие
         return
     await leave_flow(cb, state, bot, guard)
     await enter(state, IncidentFlow.content, kind=kind)
-    await edit_callback_text(cb, f"⚠️ Категория: <b>{T.h(svc.INCIDENT_KINDS[kind])}</b>")
-    await cb.answer()
-    await send_to_user(bot, cb.from_user.id,
-                       "✍️ Опишите, что произошло, одним сообщением: текст, фото с подписью, "
-                       "видео или голосовое.", reply_markup=cancel_kb())
+    await edit_callback_text(cb, f"⚠️ Категория: <b>{title}</b>")
+    await answer_cb(cb)
+    await send_to_user(bot, cb.from_user.id, T.INCIDENT_DESCRIBE_ASK, reply_markup=cancel_kb())
 
 
 @private.callback_query(F.data == "g:end:yes")
@@ -720,18 +822,22 @@ async def cb_end_yes(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: dict
                      retired: dict | None) -> None:
     guard = guard or retired
     if guard is None:
-        await cb.answer(T.NOT_REGISTERED, show_alert=True)
+        await answer_unregistered(cb)
         return
     shift = svc.open_shift(guard["id"])
     if shift is None:
         await leave_flow(cb, state, bot, guard)
         await edit_callback_text(cb, "Смена уже закрыта.")
-        await cb.answer()
+        await answer_cb(cb)
+        return
+    if (await state.get_state() in (ShiftEnd.location.state, ShiftEnd.note.state)
+            and (await state.get_data()).get("shift_id") == shift["id"]):
+        await answer_cb(cb, "Вы уже сдаёте смену — следуйте подсказке ниже.")   # повторное нажатие
         return
     await leave_flow(cb, state, bot, guard)       # старая кнопка посреди черновика происшествия
     await enter(state, ShiftEnd.location, shift_id=shift["id"])
     await edit_callback_text(cb, f"🔴 Сдача смены: <b>{T.h(shift['object_name'])}</b>")
-    await cb.answer()
+    await answer_cb(cb)
     await send_to_user(bot, cb.from_user.id,
                        f"📍 Отправьте геолокацию кнопкой «{T.BTN_SEND_LOCATION}» или нажмите «{T.BTN_SKIP}».",
                        reply_markup=location_kb(skip=True))
@@ -743,13 +849,13 @@ async def cb_end_no(cb: CallbackQuery, state: FSMContext, bot: Bot, guard: dict 
     guard = guard or retired
     await leave_flow(cb, state, bot, guard)
     await edit_callback_text(cb, "↩️ Смена продолжается.")
-    await cb.answer()
+    await answer_cb(cb)
     await send_to_user(bot, cb.from_user.id, "Главное меню.", reply_markup=menu_for(guard))
 
 
 @private.callback_query(F.data.startswith("g:"))
 async def cb_stale(cb: CallbackQuery) -> None:
-    await cb.answer("Кнопка устарела. Откройте меню заново.")
+    await answer_cb(cb, "Кнопка устарела. Откройте меню заново.")
 
 
 # ====================================================================
@@ -791,21 +897,29 @@ async def handle_scan(message: Message, state: FSMContext, bot: Bot, guard: dict
     await message.answer(T.scan_reply(res, progress), reply_markup=kb)
 
 
-async def finish_scan_location(message: Message, bot: Bot, guard: dict, scan_id: int,
-                               loc: tuple[float, float]) -> None:
+def location_accuracy(message: Message) -> float | None:
+    """Точность геолокации в метрах, если телефон её сообщил."""
+    return message.location.horizontal_accuracy if message.location else None
+
+
+async def finish_scan_location(message: Message, state: FSMContext, bot: Bot, guard: dict,
+                               scan_id: int, loc: tuple[float, float]) -> None:
     try:
         res = svc.confirm_scan_location(scan_id, *loc, guard_id=guard["id"])
     except svc.GuardError as e:
         await message.answer(f"⛔️ {T.h(e)}", reply_markup=menu_for(guard))
         return
+    name = res["scan"]["checkpoint_name"]
+    await mark_done(state, f"✅ Геолокация к точке «{T.h(name)}» уже получена.")
     text = T.scan_location_reply(res)
     shift = svc.open_shift(guard["id"])
     if shift is not None and shift["id"] == res["scan"]["shift_id"]:
         text += "\n" + T.progress_text(svc.round_progress(shift["id"]))
-    await message.answer(text, reply_markup=menu_for(guard))
+    # Сбой ответа охраннику не должен помешать тревоге «точка не на месте».
+    await reply_safe(message, text, reply_markup=menu_for(guard))
     if res["far"]:
-        await common.to_dispatcher(bot, T.checkpoint_far_dispatcher(res, guard))
-        await common.location_to_dispatcher(bot, *loc)
+        await notify_dispatcher(bot, T.checkpoint_far_dispatcher(res, guard, location_accuracy(message)),
+                                loc=loc)
 
 
 @private.message(ScanFlow.location, F.location)
@@ -815,13 +929,13 @@ async def scan_location(message: Message, state: FSMContext, bot: Bot, guard: di
         return
     data = await state.get_data()
     await state.clear()
-    await finish_scan_location(message, bot, guard, int(data["scan_id"]), loc)
+    await finish_scan_location(message, state, bot, guard, int(data["scan_id"]), loc)
 
 
 @private.message(ScanFlow.location)
 async def scan_location_other(message: Message) -> None:
-    await message.answer(f"📍 Нажмите «{T.BTN_SEND_LOCATION}», чтобы подтвердить отметку, "
-                         f"или «{T.BTN_MENU}».")
+    await message.answer(T.ask_location_again("Нужна геолокация, чтобы подтвердить отметку точки.", T.BTN_MENU),
+                         reply_markup=location_kb(back=T.BTN_MENU))
 
 
 # ====================================================================
@@ -837,27 +951,45 @@ async def shift_object_other(message: Message, state: FSMContext, guard: dict | 
     await ask_object(message, state, guard)
 
 
-@private.message(ShiftStart.selfie, F.photo)
+# Картинки, присланные файлом («без сжатия»): их бот сохраняет как фото.
+IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png"}
+
+
+def image_document(message: Message) -> tuple[str, str, int | None] | None:
+    """(file_id, расширение, размер) для фото, отправленного файлом, иначе None."""
+    d = message.document
+    ext = IMAGE_TYPES.get((d.mime_type or "").lower()) if d else None
+    return (d.file_id, ext, d.file_size) if d and ext else None
+
+
+@private.message(ShiftStart.selfie, F.photo | F.document)
 async def shift_selfie(message: Message, state: FSMContext, bot: Bot) -> None:
+    if message.photo:
+        file_id, ext = message.photo[-1].file_id, "jpg"
+    else:
+        doc = image_document(message)
+        if doc is None or (doc[2] or 0) > DOWNLOAD_LIMIT:
+            await shift_selfie_other(message)
+            return
+        file_id, ext = doc[0], doc[1]
     if message.forward_origin is not None:
         await message.answer("⛔️ Пересланное фото не подходит. Сделайте новое селфи на посту.")
         return
-    assert message.photo
     try:
-        path = await common.save_media(bot, message.photo[-1].file_id, "selfies", "jpg")
+        path = await common.save_media(bot, file_id, "selfies", ext)
     except Exception:
         log.exception("Не удалось сохранить селфи")
         await message.answer("Не удалось сохранить фото. Отправьте его ещё раз.")
         return
     await state.update_data(selfie=path)
     await state.set_state(ShiftStart.location)
-    await message.answer(f"📍 Теперь отправьте геолокацию кнопкой «{T.BTN_SEND_LOCATION}».",
-                         reply_markup=location_kb())
+    await message.answer(T.SHIFT_LOCATION_ASK, reply_markup=location_kb())
 
 
 @private.message(ShiftStart.selfie)
 async def shift_selfie_other(message: Message) -> None:
-    await message.answer("🤳 Нужно фото: сделайте селфи на посту камерой телефона и отправьте сюда.")
+    await message.answer("🤳 Нужно фото: сделайте селфи на посту камерой телефона и отправьте сюда.",
+                         reply_markup=cancel_kb())
 
 
 @private.message(ShiftStart.location, F.location)
@@ -876,28 +1008,24 @@ async def shift_location(message: Message, state: FSMContext, bot: Bot, guard: d
     except svc.GuardError as e:
         await message.answer(f"⛔️ {T.h(e)}", reply_markup=menu_for(guard))
         return
-    await message.answer(T.shift_started_guard(res), reply_markup=main_menu(True))
+    await mark_done(state, "✅ Смена уже начата.")
+    # Смена уже открыта в БД: сбой ответа охраннику не должен оставить диспетчера без уведомления.
+    await reply_safe(message, T.shift_started_guard(res), reply_markup=main_menu(True))
     selfie = data.get("selfie")
-    await common.to_dispatcher(bot, T.shift_started_dispatcher(res), media_path=selfie,
-                               media_type="photo" if selfie else None)
-    if res["far"]:
-        await common.location_to_dispatcher(bot, *loc)
+    await notify_dispatcher(bot, T.shift_started_dispatcher(res, location_accuracy(message)),
+                            media_path=selfie, media_type="photo" if selfie else None,
+                            loc=loc if res["far"] else None)
 
 
 @private.message(ShiftStart.location)
 async def shift_location_other(message: Message) -> None:
-    await message.answer(f"📍 Отправьте геолокацию кнопкой «{T.BTN_SEND_LOCATION}» "
-                         f"или нажмите «{T.BTN_CANCEL}».")
+    await message.answer(T.ask_location_again("Смена начнётся после геолокации.", T.BTN_CANCEL),
+                         reply_markup=location_kb())
 
 
 # ====================================================================
 # Происшествие: категория → описание → геолокация
 # ====================================================================
-
-@private.message(IncidentFlow.kind)
-async def incident_kind_other(message: Message) -> None:
-    await message.answer("Выберите категорию кнопкой выше:", reply_markup=incident_kinds_kb())
-
 
 # Больше этого Bot API не отдаёт боту файл (getFile): такой файл пересылаем диспетчеру как есть.
 DOWNLOAD_LIMIT = 20 * 1024 * 1024
@@ -914,44 +1042,147 @@ def incident_media(message: Message) -> tuple[str, str, str, int | None, str] | 
         return message.video_note.file_id, "mp4", "video", message.video_note.file_size, "видеосообщение"
     if message.voice:
         return message.voice.file_id, "ogg", "voice", message.voice.file_size, "голосовое"
+    doc = image_document(message)
+    if doc is not None:                          # фото, отправленное файлом («без сжатия»)
+        return doc[0], doc[1], "photo", doc[2], "фото"
+    d = message.document
+    if d is not None and message.animation is None and (d.mime_type or "").lower() == "video/mp4":
+        return d.file_id, "mp4", "video", d.file_size, "видео"
     return None
+
+
+def incident_attachment(message: Message) -> str | None:
+    """Файл, который бот не кладёт в карточку, но пересылает диспетчеру: название для охранника."""
+    if message.animation:
+        return "анимация"
+    if message.audio:
+        return "аудиозапись"
+    if message.document:
+        return "файл"
+    return None
+
+
+def content_label(message: Message) -> str:
+    media = incident_media(message)
+    return media[4] if media else (incident_attachment(message) or "описание")
+
+
+def is_incident_content(message: Message) -> bool:
+    """Годится ли сообщение в описание происшествия (команды, «Пропустить», геолокация — нет)."""
+    if incident_media(message) is not None or incident_attachment(message) is not None:
+        return True
+    text = message.text or ""
+    return bool(text) and not text.startswith("/") and text != T.BTN_SKIP
+
+
+async def save_incident_media(message: Message, state: FSMContext, bot: Bot,
+                              media: tuple[str, str, str, int | None, str]) -> str:
+    """Скачивает фото, видео или голосовое в карточку происшествия.
+
+    Если не вышло (больше 20 МБ — лимит Bot API, сбой сети), происшествие будет без файла,
+    а оригинал диспетчер получит пересылкой. Возвращает примечание для охранника.
+    """
+    file_id, ext, media_type, size, label = media
+    if size and size > DOWNLOAD_LIMIT:
+        reason = "файл больше 20 МБ"
+    else:
+        try:
+            path = await common.save_media(bot, file_id, "incidents", ext)
+        except Exception as e:      # getFile отказал (в т.ч. «file is too big») или сеть
+            log.exception("Не удалось сохранить медиа происшествия")
+            reason = "файл больше 20 МБ" if "too big" in str(e).lower() else "не удалось скачать файл"
+        else:
+            await state.update_data(media_path=path, media_type=media_type)
+            return ""
+    data = await state.get_data()
+    await state.update_data(media_lost=reason, originals=[*(data.get("originals") or []), message.message_id])
+    return T.media_note(label, reason)
+
+
+async def store_incident_content(message: Message, state: FSMContext, bot: Bot,
+                                 next_state: State) -> str | None:
+    """Описание происшествия из сообщения — в данные шага; шаг сразу меняется на next_state.
+
+    Возвращает примечание для охранника (обычно пустое) или None, если сообщение
+    описанием не годится.
+    """
+    if not is_incident_content(message):
+        return None
+    data = await state.get_data()
+    keep = {"kind": data["kind"]} if data.get("kind") else {}
+    # Сразу на следующий шаг, ещё до скачивания: остальные сообщения альбома
+    # попадут в incident_album_extra, а не перезапишут это описание.
+    await state.set_state(next_state)
+    await state.set_data({**keep, "content": True, "text": message.text or message.caption,
+                          "media_group_id": message.media_group_id, "media_path": None,
+                          "media_type": None, "media_lost": None, "originals": []})
+    media = incident_media(message)
+    if media is not None:
+        return await save_incident_media(message, state, bot, media)
+    if incident_attachment(message) is not None:
+        await state.update_data(media_lost="такой файл бот не сохраняет", originals=[message.message_id])
+        return "📎 Этот файл диспетчер получит пересылкой.\n\n"
+    return ""
+
+
+async def add_to_draft(message: Message, state: FSMContext, bot: Bot, data: dict[str, Any]) -> str | None:
+    """Ещё одно сообщение к описанию, присланному до выбора категории: текст дописываем,
+    первое фото или видео кладём в карточку, остальные файлы диспетчер получит пересылкой."""
+    if not is_incident_content(message):
+        return None
+    update: dict[str, Any] = {}
+    if message.media_group_id:
+        update["media_group_id"] = message.media_group_id
+    text = message.text or message.caption
+    if text:
+        old = data.get("text") or ""
+        update["text"] = f"{old}\n{text}" if old else text
+    await state.update_data(**update)
+    media = incident_media(message)
+    if media is not None and not data.get("media_path") and not data.get("media_lost"):
+        return await save_incident_media(message, state, bot, media)
+    if media is not None or incident_attachment(message) is not None:
+        await state.update_data(originals=[*(data.get("originals") or []), message.message_id])
+    return ""
+
+
+@private.message(StateFilter(IncidentFlow.kind, IncidentFlow.location), F.media_group_id)
+async def incident_album_extra(message: Message, state: FSMContext, bot: Bot) -> None:
+    """Остальные фото/видео альбома: описание не затираем, оригиналы уйдут диспетчеру."""
+    data = await state.get_data()
+    if message.media_group_id != data.get("media_group_id"):
+        if await state.get_state() == IncidentFlow.kind.state:
+            await incident_kind_message(message, state, bot)      # первое сообщение альбома
+        else:
+            await incident_location_other(message)
+        return
+    update: dict[str, Any] = {"originals": [*(data.get("originals") or []), message.message_id]}
+    caption, text = message.caption, data.get("text") or ""
+    if caption and caption not in text:
+        update["text"] = f"{text}\n{caption}" if text else caption
+    await state.update_data(**update)
+
+
+@private.message(IncidentFlow.kind)
+async def incident_kind_message(message: Message, state: FSMContext, bot: Bot) -> None:
+    """Описание прислали раньше категории: запоминаем его (а не теряем) и просим категорию."""
+    data = await state.get_data()
+    if data.get("content"):
+        note = await add_to_draft(message, state, bot, data)
+        head = "" if note is None else f"{note}✅ Добавлено к описанию.\n"
+    else:
+        note = await store_incident_content(message, state, bot, IncidentFlow.kind)
+        head = "" if note is None else f"{note}✅ Описание получено.\n"
+    await message.answer(f"{head}⚠️ Выберите категорию кнопкой:", reply_markup=incident_kinds_kb())
 
 
 @private.message(IncidentFlow.content)
 async def incident_content(message: Message, state: FSMContext, bot: Bot) -> None:
-    media = incident_media(message)
-    if media is None and (not message.text or message.text.startswith("/") or message.text == T.BTN_SKIP):
-        await message.answer("Пришлите текст, фото, видео или голосовое сообщение.")
+    note = await store_incident_content(message, state, bot, IncidentFlow.location)
+    if note is None:
+        await message.answer("Пришлите текст, фото, видео или голосовое сообщение.", reply_markup=cancel_kb())
         return
-    data = await state.get_data()
-    # Сразу на следующий шаг, ещё до скачивания: остальные сообщения альбома
-    # попадут в incident_album_extra, а не перезапишут это описание.
-    await state.set_state(IncidentFlow.location)
-    await state.update_data(text=message.text or message.caption or data.get("text"),
-                            media_group_id=message.media_group_id, media_path=None, media_type=None,
-                            media_lost=None, originals=[])
-    note = ""
-    if media is not None:
-        file_id, ext, media_type, size, label = media
-        reason = None
-        if size and size > DOWNLOAD_LIMIT:
-            reason = "файл больше 20 МБ"
-        else:
-            try:
-                path = await common.save_media(bot, file_id, "incidents", ext)
-            except Exception as e:      # getFile отказал (в т.ч. «file is too big») или сеть
-                log.exception("Не удалось сохранить медиа происшествия")
-                reason = "файл больше 20 МБ" if "too big" in str(e).lower() else "не удалось скачать файл"
-            else:
-                await state.update_data(media_path=path, media_type=media_type)
-        if reason is not None:
-            # Происшествие создаём без файла, а оригинал диспетчер получит пересылкой.
-            await state.update_data(media_lost=reason, originals=[message.message_id])
-            why = f"{reason} — это лимит Telegram для ботов" if "20 МБ" in reason else reason
-            note = (f"⚠️ {label.capitalize()} не сохранено в карточку ({why}). "
-                    "Диспетчер получит оригинал пересылкой.\n\n")
-    await message.answer(f"{note}📍 Отправьте геолокацию места или нажмите «{T.BTN_SKIP}».",
-                         reply_markup=location_kb(skip=True))
+    await message.answer(f"{note}{T.INCIDENT_LOCATION_ASK}", reply_markup=location_kb(skip=True))
 
 
 async def finish_incident(message: Message, state: FSMContext, bot: Bot, guard: dict,
@@ -964,23 +1195,26 @@ async def finish_incident(message: Message, state: FSMContext, bot: Bot, guard: 
     inc, delivered = await save_incident(bot, message.chat.id, guard, data, loc)
     if delivered:
         text = f"✅ Происшествие №{inc['id']} передано диспетчеру."
+        done = f"✅ Происшествие №{inc['id']} уже передано диспетчеру."
     else:
         text = f"📝 Происшествие №{inc['id']} сохранено.\n{T.DELIVERY_FAILED}"
+        done = f"📝 Происшествие №{inc['id']} уже сохранено."
+    await mark_done(state, done, incident_id=inc["id"])
     await message.answer(text, reply_markup=menu_for(guard))
 
 
-@private.message(IncidentFlow.location, F.media_group_id)
-async def incident_album_extra(message: Message, state: FSMContext) -> None:
-    """Остальные фото/видео альбома: описание не затираем, оригиналы уйдут диспетчеру."""
-    data = await state.get_data()
-    if message.media_group_id != data.get("media_group_id"):
-        await incident_location_other(message)
-        return
-    update: dict[str, Any] = {"originals": [*(data.get("originals") or []), message.message_id]}
-    caption, text = message.caption, data.get("text") or ""
-    if caption and caption not in text:
-        update["text"] = f"{text}\n{caption}" if text else caption
-    await state.update_data(**update)
+async def attach_incident_location(message: Message, state: FSMContext, bot: Bot, guard: dict,
+                                   incident_id: int, loc: tuple[float, float]) -> None:
+    """Геолокация, присланная вскоре после происшествия без неё (пропустили шаг или бот
+    отправил черновик сам): дополняем происшествие и сообщаем диспетчеру."""
+    inc = svc.set_incident_location(incident_id, *loc, guard_id=guard["id"])
+    sent = await common.to_dispatcher(bot, T.incident_location_dispatcher(inc))
+    if sent is not None:
+        await common.location_to_dispatcher(bot, *loc)
+    await mark_done(state, f"📍 Геолокация к происшествию №{inc['id']} уже получена.")
+    text = (f"📍 Геолокация добавлена к происшествию №{inc['id']} и передана диспетчеру." if sent is not None
+            else f"📍 Геолокация добавлена к происшествию №{inc['id']}.\n{T.DELIVERY_FAILED}")
+    await message.answer(text, reply_markup=menu_for(guard))
 
 
 @private.message(IncidentFlow.location, F.location)
@@ -1000,7 +1234,8 @@ async def incident_location_skip(message: Message, state: FSMContext, bot: Bot, 
 
 @private.message(IncidentFlow.location)
 async def incident_location_other(message: Message) -> None:
-    await message.answer(f"📍 Отправьте геолокацию кнопкой или нажмите «{T.BTN_SKIP}».")
+    await message.answer(T.ask_location_again("Это последний шаг перед отправкой происшествия.", T.BTN_SKIP),
+                         reply_markup=location_kb(skip=True))
 
 
 # ====================================================================
@@ -1016,12 +1251,13 @@ async def sos_location(message: Message, state: FSMContext, bot: Bot, guard: dic
         return
     data = await state.get_data()
     await state.clear()
-    await attach_sos_location(message, bot, guard, int(data["incident_id"]), loc)
+    await attach_sos_location(message, state, bot, guard, int(data["incident_id"]), loc)
 
 
 @private.message(SosFlow.location)
 async def sos_location_other(message: Message) -> None:
-    await message.answer(f"📍 Нажмите «{T.BTN_SEND_LOCATION}», чтобы диспетчер увидел, где вы.")
+    await message.answer(T.ask_location_again("Геолокация поможет диспетчеру быстрее вас найти.", T.BTN_MENU),
+                         reply_markup=location_kb(back=T.BTN_MENU, sos=False))
 
 
 # ====================================================================
@@ -1029,8 +1265,17 @@ async def sos_location_other(message: Message) -> None:
 # ====================================================================
 
 @private.message(ShiftEnd.confirm)
-async def end_confirm_other(message: Message) -> None:
-    await message.answer("Подтвердите сдачу смены кнопкой выше или нажмите «↩️ Нет, продолжаю».")
+async def end_confirm_other(message: Message, state: FSMContext, guard: dict | None,
+                            retired: dict | None) -> None:
+    """Вопрос «Сдать смену?» мог уехать вверх: задаём его ещё раз, с кнопками."""
+    guard = guard or retired
+    data = await state.get_data()
+    shift = svc.get_shift(int(data["shift_id"])) if data.get("shift_id") else None
+    if guard is None or shift is None or shift["ended_at"] is not None:
+        await state.clear()
+        await message.answer("Смена уже закрыта.", reply_markup=menu_for(guard))
+        return
+    await ask_end_confirm(message, shift)
 
 
 async def ask_end_note(message: Message, state: FSMContext, loc: tuple[float, float] | None) -> None:
@@ -1055,7 +1300,8 @@ async def end_location_skip(message: Message, state: FSMContext) -> None:
 
 @private.message(ShiftEnd.location)
 async def end_location_other(message: Message) -> None:
-    await message.answer(f"📍 Отправьте геолокацию кнопкой или нажмите «{T.BTN_SKIP}».")
+    await message.answer(T.ask_location_again("Смена ещё не сдана.", T.BTN_SKIP),
+                         reply_markup=location_kb(skip=True))
 
 
 async def finish_end_shift(message: Message, state: FSMContext, bot: Bot, guard: dict,
@@ -1071,6 +1317,7 @@ async def finish_end_shift(message: Message, state: FSMContext, bot: Bot, guard:
     except svc.GuardError as e:
         await message.answer(f"⛔️ {T.h(e)}", reply_markup=menu_for(guard))
         return
+    await mark_done(state, "✅ Смена уже сдана.")
     # Смена уже закрыта в БД: что бы ни случилось с ответом охраннику, диспетчер узнает.
     try:
         await message.answer(T.summary_text(summary, title="🔴 Смена сдана. Итог смены") +
@@ -1079,7 +1326,7 @@ async def finish_end_shift(message: Message, state: FSMContext, bot: Bot, guard:
         log.exception("Не удалось отправить охраннику итог смены %s", shift_id)
         await send_to_user(bot, message.chat.id, "🔴 Смена сдана. Спасибо за работу!",
                            reply_markup=menu_for(guard))
-    await common.to_dispatcher(bot, T.shift_ended_dispatcher(summary))
+    await notify_dispatcher(bot, T.shift_ended_dispatcher(summary))
 
 
 @private.message(ShiftEnd.note, F.text == T.BTN_SKIP)
@@ -1109,7 +1356,8 @@ async def end_note(message: Message, state: FSMContext, bot: Bot, guard: dict | 
 
 @private.message(ShiftEnd.note)
 async def end_note_other(message: Message) -> None:
-    await message.answer(f"Заметку нужно написать текстом. Или нажмите «{T.BTN_SKIP}».")
+    await message.answer(f"Заметку нужно написать текстом. Или нажмите «{T.BTN_SKIP}».",
+                         reply_markup=cancel_kb(skip=True))
 
 
 # ====================================================================
@@ -1117,43 +1365,73 @@ async def end_note_other(message: Message) -> None:
 # ====================================================================
 
 @private.message(StateFilter(None), F.location)
-async def location_without_step(message: Message, bot: Bot, guard: dict | None,
+async def location_without_step(message: Message, state: FSMContext, bot: Bot, guard: dict | None,
                                 retired: dict | None) -> None:
-    """Геолокация вне сценария: например, шаг потерялся."""
+    """Геолокация вне сценария: повторное нажатие, геолокация к только что отправленному
+    происшествию, к SOS или отметке точки (если шаг потерялся)."""
     if guard is None and retired is None:
         await show_menu(message, None)
         return
     loc = await take_location(message)
     if loc is None:
         return
+    done = recent_done(await state.get_data())
+    if guard is not None and done and done.get("incident_id"):
+        inc = svc.get_incident(int(done["incident_id"]))
+        if inc is not None and inc["lat"] is None and inc["guard_id"] == guard["id"]:
+            await attach_incident_location(message, state, bot, guard, inc["id"], loc)
+            return
     target = svc.pending_location_target((guard or retired)["id"])  # type: ignore[index]
     if guard is None:              # отключённый на посту: геолокация только к его SOS
         if target and target[0] == "sos":
-            await attach_sos_location(message, bot, retired, target[1], loc)  # type: ignore[arg-type]
+            await attach_sos_location(message, state, bot, retired, target[1], loc)  # type: ignore[arg-type]
         else:
             await answer_not_registered(message)
         return
     if target and target[0] == "sos":
-        await attach_sos_location(message, bot, guard, target[1], loc)
+        await attach_sos_location(message, state, bot, guard, target[1], loc)
     elif target and target[0] == "scan":
-        await finish_scan_location(message, bot, guard, target[1], loc)
+        await finish_scan_location(message, state, bot, guard, target[1], loc)
     else:
-        await message.answer(T.NO_STEP, reply_markup=menu_for(guard))
+        text = T.already_done(done["done"]) if done else T.NO_STEP
+        await message.answer(text, reply_markup=menu_for(guard))
 
 
 @private.message(StateFilter(None), F.text == T.BTN_SKIP)
-@private.message(StateFilter(None), F.photo | F.video | F.video_note | F.voice | F.document)
-async def action_without_step(message: Message, guard: dict | None) -> None:
-    """«Пропустить» или файл вне сценария: шаг потерян (например, бот перезапускался)."""
+async def skip_without_step(message: Message, state: FSMContext, guard: dict | None) -> None:
+    """«Пропустить» без шага: обычно двойное нажатие после завершённого шага."""
     if guard is None:
         await answer_not_registered(message)
         return
-    await message.answer(T.NO_STEP, reply_markup=menu_for(guard))
+    done = recent_done(await state.get_data())
+    await message.answer(T.already_done(done["done"]) if done else T.NO_STEP, reply_markup=menu_for(guard))
+
+
+@private.message(StateFilter(None), F.photo | F.video | F.video_note | F.voice | F.document | F.audio
+                 | F.animation)
+async def media_without_step(message: Message, state: FSMContext, bot: Bot, guard: dict | None) -> None:
+    """Фото, видео, голосовое или файл без кнопки «Происшествие»: не отвергаем, а предлагаем
+    оформить происшествие — после выбора категории оно уйдёт диспетчеру."""
+    if guard is None:
+        await answer_not_registered(message)
+        return
+    label = content_label(message)
+    note = await store_incident_content(message, state, bot, IncidentFlow.kind) or ""
+    on_shift = svc.open_shift(guard["id"]) is not None
+    await message.answer(T.content_first(label, note, on_shift=on_shift), reply_markup=incident_kinds_kb())
 
 
 @private.message(_not_awake)
 async def fallback(message: Message, guard: dict | None) -> None:
-    await show_menu(message, guard)
+    """Текст без шага (например, «привет» или описание без кнопки): подсказываем меню."""
+    if guard is None:
+        await show_menu(message, None)
+        return
+    shift = svc.open_shift(guard["id"])
+    hint = T.MENU_HINT
+    if shift is not None:
+        hint += f"\nЧтобы сообщить о происшествии, нажмите «{T.BTN_INCIDENT}»."
+    await show_menu(message, guard, f"{T.welcome(guard, shift)}\n\n{hint}")
 
 
 # ====================================================================
@@ -1168,7 +1446,7 @@ def _not_awake_cb(cb: CallbackQuery) -> bool:
 @tail.callback_query(_not_awake_cb)
 async def cb_unknown(cb: CallbackQuery) -> None:
     """Подделанная или устаревшая кнопка: отвечаем, чтобы кнопка не «крутилась»."""
-    await cb.answer("Кнопка устарела.")
+    await answer_cb(cb, "Кнопка устарела.")
 
 
 router.include_router(tail)

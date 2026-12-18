@@ -8,6 +8,7 @@ import logging
 from datetime import datetime
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramMigrateToChat
 from aiogram.types import FSInputFile, Message
 
 from shared.config import settings
@@ -54,6 +55,51 @@ async def save_media(bot: Bot, file_id: str, subdir: str, ext: str) -> str:
 
 # ---------- диспетчерская ----------
 
+MIGRATED_NOTICE = (
+    "⚠️ Эта группа стала супергруппой, и у неё теперь новый номер в Telegram: {new}.\n"
+    "Бот уже пишет сюда, но после перезапуска снова начнёт с прежнего номера. Попросите "
+    "администратора указать в настройках программы DISPATCHER_CHAT_ID={new}."
+)
+_noticed_migrations: set[int] = set()
+
+
+def follow_migration(exc: TelegramMigrateToChat) -> int:
+    """Группа диспетчеров стала супергруппой (Telegram меняет ей номер): дальше пишем по новому.
+
+    Номер меняется только в памяти, файл настроек программа сама не правит: после перезапуска
+    первое сообщение снова получит эту ошибку и снова перейдёт в новый чат, а группа получит
+    напоминание обновить DISPATCHER_CHAT_ID.
+    """
+    new_id = int(exc.migrate_to_chat_id)
+    if settings.dispatcher_chat_id != new_id:
+        log.error("Группа диспетчеров %s стала супергруппой %s. Укажите в .env DISPATCHER_CHAT_ID=%s",
+                  settings.dispatcher_chat_id, new_id, new_id)
+        object.__setattr__(settings, "dispatcher_chat_id", new_id)
+    return new_id
+
+
+async def notice_migration(bot: Bot, new_id: int) -> None:
+    """Один раз за запуск говорит диспетчерам, что администратору нужно обновить настройку."""
+    if new_id in _noticed_migrations:
+        return
+    _noticed_migrations.add(new_id)
+    try:
+        await bot.send_message(new_id, MIGRATED_NOTICE.format(new=new_id))
+    except Exception:
+        log.exception("Не удалось предупредить диспетчеров о новом номере группы")
+
+
+async def call_dispatcher(bot: Bot, send, *args, **kwargs):
+    """send(<чат диспетчеров>, *args, **kwargs); если группа стала супергруппой — повтор в новый чат."""
+    try:
+        return await send(settings.dispatcher_chat_id, *args, **kwargs)
+    except TelegramMigrateToChat as exc:
+        new_id = follow_migration(exc)
+        result = await send(new_id, *args, **kwargs)
+        await notice_migration(bot, new_id)
+        return result
+
+
 async def to_dispatcher(bot: Bot, text: str, *, media_path: str | None = None,
                         media_type: str | None = None, reply_markup=None) -> Message | None:
     """Сообщение в чат диспетчеров (DISPATCHER_CHAT_ID). Ошибки не пробрасывает, только логирует.
@@ -72,13 +118,14 @@ async def to_dispatcher(bot: Bot, text: str, *, media_path: str | None = None,
             file = FSInputFile(settings.media_dir / media_path)
             caption = text if len(text) <= 1024 else None
             send = {"photo": bot.send_photo, "video": bot.send_video, "voice": bot.send_voice}[media_type]
-            sent = await send(chat_id, file, caption=caption, reply_markup=reply_markup if caption else None)
+            sent = await call_dispatcher(bot, send, file, caption=caption,
+                                         reply_markup=reply_markup if caption else None)
             if caption is not None:
                 return sent
         except Exception:
             log.exception("Не удалось отправить медиа диспетчеру, отправляю только текст")
     try:
-        return await bot.send_message(chat_id, text, reply_markup=reply_markup)
+        return await call_dispatcher(bot, bot.send_message, text, reply_markup=reply_markup)
     except Exception:
         log.exception("Не удалось отправить сообщение диспетчеру")
         return None
@@ -88,6 +135,6 @@ async def location_to_dispatcher(bot: Bot, lat: float, lon: float) -> None:
     if not settings.dispatcher_chat_id:
         return
     try:
-        await bot.send_location(settings.dispatcher_chat_id, latitude=lat, longitude=lon)
+        await call_dispatcher(bot, bot.send_location, latitude=lat, longitude=lon)
     except Exception:
         log.exception("Не удалось отправить геолокацию диспетчеру")

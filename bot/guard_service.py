@@ -250,7 +250,8 @@ def end_shift(shift_id: int, *, lat: float | None = None, lon: float | None = No
 
 @dataclass
 class ScanResult:
-    # ok — новая отметка; duplicate — такая же отметка была меньше 2 минут назад;
+    # ok — новая отметка; duplicate — такая же отметка была меньше 2 минут назад и она
+    # подтверждена или ещё ждёт геолокацию;
     # not_found — точки нет или она отключена; no_shift — нет открытой смены;
     # wrong_object — точка другого объекта.
     status: str
@@ -299,11 +300,14 @@ def scan_checkpoint(guard_id: int, code: str, now: datetime | str | None = None)
     if shift["object_id"] != cp["object_id"]:
         return ScanResult("wrong_object", checkpoint=cp, shift=shift)
     dup = row(
-        "SELECT id FROM checkpoint_scans WHERE shift_id = ? AND checkpoint_id = ?"
+        "SELECT id, lat, verified FROM checkpoint_scans WHERE shift_id = ? AND checkpoint_id = ?"
         " AND scanned_at >= ? AND scanned_at <= ? ORDER BY scanned_at DESC, id DESC LIMIT 1",
         (shift["id"], cp["id"], fmt(t - timedelta(seconds=SCAN_DUPLICATE_SEC)), fmt(t)),
     )
-    if dup:
+    # Повтор — только если прошлая отметка подтверждена или ещё ждёт геолокацию. Отметку,
+    # не подтверждённую геолокацией (далеко, сбой GPS), можно сразу повторить: иначе подсказка
+    # «отсканируйте метку ещё раз» две минуты вела бы в тупик «уже отмечена».
+    if dup and (dup["lat"] is None or dup["verified"]):
         return ScanResult("duplicate", scan=get_scan(dup["id"]), checkpoint=cp, shift=shift)
     scan_id = execute(
         "INSERT INTO checkpoint_scans (shift_id, guard_id, checkpoint_id, scanned_at, verified)"

@@ -370,11 +370,21 @@ class CallbackTests(NightBase):
         self.assertEqual(self.check(self.check_id)["status"], "missed")
 
     async def test_broken_or_unknown_button(self):
-        for data in ("awake:abc", "awake:", "awake:987654"):
+        for data in ("awake:abc", "awake:"):
             cb = fake_callback(data, GUARD_TG)
             self.assertEqual(await watch.handle_awake_callback(cb, self.bot, at("2026-12-17 03:14")),
                              svc.ANSWER_NOT_FOUND)
             cb.answer.assert_awaited_once()
+        self.assertEqual(self.check(self.check_id)["status"], "pending")
+        # кнопка удалённой проверки при текущей проверке без ответа засчитывает текущую
+        # (подробно — test_field_fixes.OldButtonTests); без текущей — «не найдена»
+        cb = fake_callback("awake:987654", GUARD_TG)
+        self.assertEqual(await watch.handle_awake_callback(cb, self.bot, at("2026-12-17 03:14")), svc.ANSWER_OK)
+        self.assertEqual(self.check(self.check_id)["status"], "ok")
+        cb = fake_callback("awake:987654", GUARD_TG)
+        self.assertEqual(await watch.handle_awake_callback(cb, self.bot, at("2026-12-17 03:15")),
+                         svc.ANSWER_NOT_FOUND)
+        cb.answer.assert_awaited_once_with("Проверка не найдена.", show_alert=True)
 
 
 class AwakeNowTests(NightBase):

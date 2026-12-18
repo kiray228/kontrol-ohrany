@@ -682,12 +682,16 @@ class NoStepTests(ReviewTestCase):
     """4. «Пропустить», «Отмена», геолокация и файлы без шага — понятный ответ, а не приветствие."""
 
     async def test_skip_cancel_location_without_step(self) -> None:
-        for action in (lambda: self.send(T.BTN_SKIP), lambda: self.send(T.BTN_CANCEL),
-                       lambda: self.location(S.LAT, S.LON), lambda: self.send(photo=_photo("p"))):
+        for action, expected in ((lambda: self.send(T.BTN_SKIP), T.NO_STEP),
+                                 (lambda: self.send(T.BTN_CANCEL), T.NOTHING_TO_CANCEL),
+                                 (lambda: self.location(S.LAT, S.LON), T.NO_STEP)):
             _session.calls.clear()
             await action()
-            self.assertEqual(self.last_text(), T.NO_STEP)
+            self.assertEqual(self.last_text(), expected)
             self.assertEqual(self.last_keyboard(), [T.BTN_START_SHIFT, T.BTN_HELP])
+        # фото без шага не отвергается: бот предлагает оформить происшествие (test_field_scenarios)
+        await self.send(photo=_photo("p"))
+        self.assertIn("Если это происшествие", self.last_text())
 
     async def test_back_to_menu_is_not_an_error(self) -> None:
         await self.send(T.BTN_MENU)
@@ -956,7 +960,7 @@ class QaPendingLocationTests(ReviewTestCase):
         await self.send("/start cp_cpstore")                        # «A8»
         await self.location(S.LAT + 500 * S.M, S.LON)               # к A8, на месте
         await self.location(S.LAT + 500 * S.M, S.LON)               # лишняя
-        self.assertEqual(self.last_text(), T.NO_STEP)
+        self.assertEqual(self.last_text(), T.already_done("✅ Геолокация к точке «Склад» уже получена."))
         gate = S.row("SELECT * FROM checkpoint_scans WHERE checkpoint_id = ?", (self.cp1,))
         self.assertEqual((gate["lat"], gate["verified"]), (None, 0))
         self.assertEqual(S.alerts("checkpoint_far"), [])

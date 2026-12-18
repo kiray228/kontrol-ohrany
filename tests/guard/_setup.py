@@ -39,7 +39,7 @@ DISPATCHER = settings.dispatcher_chat_id
 LAT, LON = 43.2380, 76.9450          # центр объекта
 M = 1 / 111_000                      # ~1 метр по широте в градусах
 
-_TABLES = ("alerts", "awake_checks", "incidents", "checkpoint_scans", "shifts",
+_TABLES = ("dispatch_outbox", "alerts", "awake_checks", "incidents", "checkpoint_scans", "shifts",
            "checkpoints", "guards", "objects")
 
 

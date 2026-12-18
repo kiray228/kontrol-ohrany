@@ -47,28 +47,34 @@ def incidents_list(request: Request, date_from: str | None = None, date_to: str 
     if gid:
         where.append("i.guard_id = ?")
         params.append(gid)
+    if kd:
+        where.append("i.kind = ?")
+        params.append(kd)
+    # Счётчики по статусам — без фильтра по статусу: видно, сколько новых, в работе и закрытых.
+    counts_sql = " WHERE " + " AND ".join(where)
+    by_status = {r["status"]: r["n"] for r in rows(
+        "SELECT i.status, COUNT(*) AS n FROM incidents i" + counts_sql + " GROUP BY i.status", tuple(params))}
     if st == "open":
         where.append("i.status != 'closed'")
     elif st:
         where.append("i.status = ?")
         params.append(st)
-    if kd:
-        where.append("i.kind = ?")
-        params.append(kd)
     where_sql = " WHERE " + " AND ".join(where)
     total = row("SELECT COUNT(*) AS n FROM incidents i" + where_sql, tuple(params))["n"]
     items = rows(BASE_SQL + where_sql + " ORDER BY i.created_at DESC LIMIT ? OFFSET ?",
                  tuple(params) + (PAGE_SIZE, (pg - 1) * PAGE_SIZE))
-    by_status = {r["status"]: r["n"] for r in rows(
-        "SELECT i.status, COUNT(*) AS n FROM incidents i" + where_sql + " GROUP BY i.status", tuple(params))}
     filters = {"date_from": d_from, "date_to": d_to, "object_id": oid or "", "guard_id": gid or "",
                "status": st, "kind": kd}
     objects = rows("SELECT id, name FROM objects ORDER BY active DESC, name")
     guards = rows("SELECT id, full_name FROM guards ORDER BY active DESC, full_name")
+    # Счётчики по статусам — ссылки: тот же фильтр, но с этим статусом (повторный клик снимает статус).
+    status_links = {key: "/incidents?" + urlencode({k: v for k, v in {**filters, "status": "" if st == key else key}
+                                                    .items() if v})
+                    for key in INCIDENT_STATUS}
     return render(request, "incidents_list.html", active="incidents", items=items, filters=filters,
                   objects=objects, guards=guards, total=total, page=pg,
                   pages=max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE), by_status=by_status,
-                  base_qs=urlencode({k: v for k, v in filters.items() if v}))
+                  base_qs=urlencode({k: v for k, v in filters.items() if v}), status_links=status_links)
 
 
 @router.get("/incidents/{incident_id:id}")

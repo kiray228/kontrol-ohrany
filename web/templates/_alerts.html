@@ -1,5 +1,6 @@
+{% from "_macros.html" import empty %}
 {% for a in feed["items"] %}
-<article class="alert-item sev-{{ a.severity }}{{ ' unseen' if not a.seen }}" data-id="{{ a.id }}">
+<article class="alert-item sev-{{ a.severity }}{{ ' unseen' if not a.seen }}" data-id="{{ a.id }}" aria-label="{{ a.kind_label }}, {{ a.created_at|short }}{{ ', не просмотрено' if not a.seen }}">
   <div class="alert-top">
     <span class="badge badge-{{ SEVERITY_TONE.get(a.severity, 'off') }}">{{ a.kind_label }}</span>
     <time datetime="{{ a.created_at }}" title="{{ a.created_at|dt }}">{{ a.created_at|short }}</time>
@@ -18,5 +19,5 @@
   </div>
 </article>
 {% else %}
-<div class="empty">Тревог пока не было.</div>
+{{ empty("Тревог нет", "Здесь появятся SOS, пропущенные обходы и проверки, заступления далеко от объекта.", "bell") }}
 {% endfor %}

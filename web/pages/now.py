@@ -22,6 +22,7 @@ def _now_payload() -> dict:
     snap["html"] = {
         "kpi": render_fragment("_now_kpi.html", kpi=snap["kpi"]),
         "shifts": render_fragment("_now_shifts.html", shifts=snap["shifts"]),
+        "objects": render_fragment("_now_objects.html", objects=snap["objects"]),
     }
     return snap
 
@@ -56,7 +57,7 @@ def now_page(request: Request):
     feed = status.alerts_feed(FEED_LIMIT)
     center = settings.demo_center
     return render(request, "now.html", active="now", snap=snap, feed=feed, kpi=snap["kpi"],
-                  shifts=snap["shifts"], map_center=[center[0], center[1]],
+                  shifts=snap["shifts"], objects=snap["objects"], map_center=[center[0], center[1]],
                   feed_max_id=max((a["id"] for a in feed["items"]), default=0))
 
 

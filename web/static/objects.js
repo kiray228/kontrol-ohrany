@@ -145,6 +145,10 @@
     io.lon.value = lon.toFixed(6);
     [io.lat, io.lon].forEach(function (i) { i.classList.add("changed"); });
     if (io.lat.getAttribute("form")) markDirty(io.lat.getAttribute("form"));
+    // Для общей проверки «есть несохранённые изменения» (app.js): координаты с карты — тоже правка.
+    if (io.lat.form && io.lat.form.hasAttribute("data-unsaved")) {
+      io.lat.form.dispatchEvent(new Event("input", { bubbles: true }));
+    }
   }
 
   map.on("click", function (e) {

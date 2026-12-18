@@ -1,9 +1,15 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
-<section class="card empty-card">
-  <p>{{ message or "Возможно, запись удалили или ссылка устарела." }}</p>
-  <p><a class="btn btn-primary" href="/">На главную</a></p>
+<section class="card error-page">
+  <div class="error-code" aria-hidden="true">{{ code or "" }}</div>
+  <h2>{{ message or ("Такой страницы нет" if code == 404 else title) }}</h2>
+  <p>{% if code == 404 %}Возможно, запись удалили, ссылка устарела или в адресе опечатка.{% else %}Проверьте ссылку или вернитесь на предыдущую страницу.{% endif %}</p>
+  <div class="error-actions">
+    <a class="btn btn-primary" href="/">{{ icon("home") }}<span>На главную</span></a>
+    <button type="button" class="btn" data-history-back>{{ icon("back") }}<span>Вернуться назад</span></button>
+  </div>
 </section>
 {% endblock %}

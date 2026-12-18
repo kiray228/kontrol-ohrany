@@ -1,0 +1,14 @@
+{# Статусы объектов списком под картой: сначала тревоги и просрочки. Видно и без карты, читается экранным диктором. #}
+{% if objects %}
+<ul class="obj-strip" aria-label="Статусы объектов">
+{% for st in ["red", "yellow", "green", "grey"] %}{% for o in objects if o.status == st %}
+  <li><a class="obj-chip st-{{ o.status }}" href="/objects/{{ o.id }}" title="{{ o.status_text }}{% if o.guards %} · на смене: {{ o.guards|join(', ') }}{% endif %}">
+    <span class="dot dot-{{ o.status }}" aria-hidden="true"></span>
+    <span class="obj-chip-name">{{ o.name }}</span>
+    <span class="obj-chip-st">{{ o.status_text }}</span>
+  </a></li>
+{% endfor %}{% endfor %}
+</ul>
+{% else %}
+<p class="muted small" style="margin:0">Активных объектов нет. <a href="/objects/new">Добавить объект</a></p>
+{% endif %}

@@ -7,10 +7,14 @@
 {% block back %}<a class="back-link" href="/shifts">{{ icon("back") }} Журнал смен</a>{% endblock %}
 {% block heading %}{{ s.guard_name }} · {{ s.object_name }}{% endblock %}
 {% block sub %}
-{{ s.started_at|dt }} — {% if s.ended_at %}{{ s.ended_at|dt }} · {{ duration(s.started_at, s.ended_at) }}{% else %}<span class="status status-green"><span class="dot dot-green"></span>идёт {{ duration(s.started_at) }}</span>{% endif %}
+<span class="num">{{ s.started_at|dt }} — {% if s.ended_at %}{{ s.ended_at|dt }}</span><span>· {{ duration(s.started_at, s.ended_at) }}</span>{% else %}</span><span class="status status-green"><span class="dot dot-green" aria-hidden="true"></span>идёт {{ duration(s.started_at) }}</span>{% endif %}
+{% endblock %}
+{% block actions %}
+{% if s.guard_phone %}<a class="btn" href="tel:{{ s.guard_phone }}">{{ icon("phone") }}<span>Позвонить</span></a>{% endif %}
+<a class="btn btn-ghost" href="/objects/{{ s.object_id }}">{{ icon("objects") }}<span>Объект</span></a>
 {% endblock %}
 {% block content %}
-<div class="chips">
+<div class="chips" aria-label="Итоги смены">
   <span class="chip" title="Подтверждённые геолокацией — только они засчитываются в обход">Отметок: <b>{{ counts.scans_ok }}</b></span>
   {% if counts.scans_unverified %}<span class="chip chip-warn" title="Нет геолокации или далеко от точки — в обход не засчитаны">Без подтверждения: <b>{{ counts.scans_unverified }}</b></span>{% endif %}
   <span class="chip" title="Разные точки с подтверждённой отметкой">Точек посещено: <b>{{ counts.cp_visited }}/{{ counts.cp_total }}</b></span>
@@ -19,10 +23,10 @@
   <span class="chip {{ 'chip-bad' if counts.incidents }}">Происшествий: <b>{{ counts.incidents }}</b></span>
 </div>
 
-<div class="split">
+<div class="split split-reorder">
   <div class="split-main">
-    <section class="card">
-      <h2 class="card-title">Хронология смены</h2>
+    <section class="card ord-2">
+      <h2 class="card-title">{{ icon("shifts") }}Хронология смены</h2>
       <ol class="timeline">
       {% for e in events %}
         <li class="tl tl-{{ e.tone }} tl-{{ e.type }}">
@@ -72,7 +76,7 @@
                 {{ badge(incident_kind_label(i.kind), "bad" if i.kind == "sos" else "warn") }}
                 {{ badge(INCIDENT_STATUS.get(i.status, i.status), INCIDENT_STATUS_TONE.get(i.status, "off")) }}
                 {% if i.text %}<p>{{ i.text }}</p>{% endif %}
-                <a href="/incidents/{{ i.id }}">Открыть происшествие →</a>
+                <a href="/incidents/{{ i.id }}" class="strong">Открыть происшествие →</a>
               </div>
               {% if i.media_path %}<div class="tl-media">{{ media_block(i.media_path, i.media_type) }}</div>{% endif %}
             {% elif e.type == "end" %}
@@ -90,7 +94,7 @@
     </section>
   </div>
   <aside class="split-side">
-    <section class="card">
+    <section class="card ord-1">
       <h2 class="card-title">Охранник</h2>
       <div class="person person-lg">
         {{ selfie(s.start_selfie, "lg") }}
@@ -106,13 +110,13 @@
         {% if s.end_note %}<dt>При сдаче</dt><dd>«{{ s.end_note }}»</dd>{% endif %}
       </dl>
     </section>
-    <section class="card card-flush">
+    <section class="card card-flush ord-3">
       <div class="card-head"><h2>Карта смены</h2></div>
-      <div id="shift-map" class="map map-shift"></div>
+      <div id="shift-map" class="map map-shift" role="region" aria-label="Карта смены: объект, точки и места отметок"></div>
       <div class="map-legend small muted">
-        <span><i class="dot dot-blue"></i>объект</span><span><i class="dot dot-green"></i>отметка подтверждена</span><span><i class="dot dot-yellow"></i>не подтверждена</span><span><i class="dot dot-violet"></i>заступление / сдача</span>
+        <span><i class="dot dot-blue"></i>объект и точки</span><span><i class="dot dot-green"></i>отметка подтверждена</span><span><i class="dot dot-yellow"></i>не подтверждена</span><span><i class="dot dot-violet"></i>заступление / сдача</span>
       </div>
-      <div class="map-fallback muted" id="map-fallback" hidden>Карта не загрузилась (нет доступа к интернету).</div>
+      <div class="map-fallback muted" id="map-fallback" hidden>{{ icon("wifi-off") }}Карта не загрузилась (нет доступа к интернету).</div>
     </section>
   </aside>
 </div>

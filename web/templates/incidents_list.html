@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, media_block, pager %}
+{% from "_macros.html" import icon, badge, media_block, pager, empty %}
 {% from "_filters.html" import filter_bar %}
 {% block title %}Происшествия{% endblock %}
 {% block heading %}Происшествия{% endblock %}
 {% block sub %}{% if filters.date_from %}{{ filters.date_from|date }} — {{ filters.date_to|date }}{% else %}За всё время{% endif %} · всего {{ total }}{% endblock %}
 {% block content %}
-{% call filter_bar("/incidents", filters, objects, guards) %}
+{% call filter_bar("/incidents", filters, objects, guards, extra_active=(1 if filters.status else 0) + (1 if filters.kind else 0)) %}
   <label class="field field-sm">
     <span>Статус</span>
     <select name="status">
@@ -23,47 +23,54 @@
   </label>
 {% endcall %}
 
-<div class="chips">
+<nav class="chips" aria-label="Показать по статусу">
   {% for key, label in INCIDENT_STATUS.items() %}
-  <span class="chip {{ 'chip-' ~ INCIDENT_STATUS_TONE[key] if by_status.get(key) and key != 'closed' }}">{{ label }}: <b>{{ by_status.get(key, 0) }}</b></span>
+  {% set n = by_status.get(key, 0) %}
+  <a class="chip {{ 'chip-' ~ INCIDENT_STATUS_TONE[key] if n and key != 'closed' }}" href="{{ status_links[key] }}"
+     {% if filters.status == key %}aria-current="true" title="Показать все статусы"{% else %}title="Показать только: {{ label|lower }}"{% endif %}>{{ label }}: <b>{{ n }}</b></a>
   {% endfor %}
-</div>
+</nav>
 
 {% if items %}
 <div class="incidents">
 {% for i in items %}
-  <article class="card incident status-{{ i.status }}{{ ' incident-sos' if i.kind == 'sos' }}">
+  {% set tone = "bad" if i.kind in ("sos", "fire", "intruder") else "warn" %}
+  <article class="card incident status-{{ i.status }}{{ ' incident-sos' if i.kind == 'sos' }}{{ ' no-media' if not i.media_path }}">
     <div class="incident-media">
       {% if i.media_path %}{{ media_block(i.media_path, i.media_type) }}
-      {% else %}<div class="media-none">{{ icon("incidents") }}<span>без медиа</span></div>{% endif %}
+      {% else %}<span class="kind-tile tone-{{ tone }}" title="{{ incident_kind_label(i.kind) }} · без фото и видео">{{ icon("incidents") }}</span>{% endif %}
     </div>
     <div class="incident-body">
       <div class="incident-top">
-        {{ badge(incident_kind_label(i.kind), "bad" if i.kind in ("sos", "fire", "intruder") else "warn") }}
+        {{ badge(incident_kind_label(i.kind), tone) }}
         {{ badge(INCIDENT_STATUS.get(i.status, i.status), INCIDENT_STATUS_TONE.get(i.status, "off")) }}
-        <time class="muted small" datetime="{{ i.created_at }}">{{ i.created_at|dt }}</time>
+        <time class="muted small num" datetime="{{ i.created_at }}">{{ i.created_at|dt }}</time>
       </div>
       <h3 class="incident-title"><a href="/incidents/{{ i.id }}">{{ i.object_name|wb or "Объект не указан" }}</a></h3>
       <div class="muted small">{{ i.guard_name }}{% if i.guard_phone %} · <a href="tel:{{ i.guard_phone }}">{{ i.guard_phone }}</a>{% endif %}</div>
       {% if i.text %}<p class="incident-text">{{ i.text|wb }}</p>{% endif %}
-      {% if i.status == "closed" and i.resolution %}<p class="resolution">{{ icon("check") }} {{ i.resolution }}</p>{% endif %}
+      {% if i.status == "closed" and i.resolution %}<p class="resolution">{{ icon("check") }}<span>{{ i.resolution }}</span></p>{% endif %}
       <div class="incident-actions">
-        <a class="btn btn-ghost btn-sm" href="/incidents/{{ i.id }}">Открыть</a>
-        {% if i.lat is not none %}<a class="btn btn-ghost btn-sm" href="{{ map_link(i.lat, i.lon) }}" target="_blank" rel="noopener">{{ icon("map") }}<span>На карте</span></a>{% endif %}
         {% if i.status == "new" %}
         <form method="post" action="/incidents/{{ i.id }}/status">
           <input type="hidden" name="status" value="in_work">
           <input type="hidden" name="back" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
-          <button type="submit" class="btn btn-sm">Взять в работу</button>
+          <button type="submit" class="btn btn-primary btn-sm">{{ icon("check") }}<span>Взять в работу</span></button>
         </form>
         {% endif %}
+        <a class="btn btn-sm" href="/incidents/{{ i.id }}">Открыть</a>
+        {% if i.lat is not none %}<a class="btn btn-ghost btn-sm" href="{{ map_link(i.lat, i.lon) }}" target="_blank" rel="noopener">{{ icon("map") }}<span>На карте</span></a>{% endif %}
       </div>
     </div>
   </article>
 {% endfor %}
 </div>
-{{ pager(page, pages, base_qs, "/incidents") }}
+{% if pages > 1 %}<section class="card card-flush">{{ pager(page, pages, base_qs, "/incidents") }}</section>{% endif %}
 {% else %}
-<section class="card"><div class="empty">Происшествий за выбранный период нет.</div></section>
+<section class="card card-flush">
+{% call empty("Происшествий не найдено", "За выбранный период и с этими фильтрами ничего нет. Измените период или сбросьте фильтры.", "incidents") %}
+  <a class="btn btn-sm" href="/incidents">Сбросить фильтры</a>
+{% endcall %}
+</section>
 {% endif %}
 {% endblock %}

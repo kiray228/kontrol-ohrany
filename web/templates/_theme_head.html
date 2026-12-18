@@ -1,0 +1,3 @@
+{# Тема ставится до отрисовки страницы, чтобы не было вспышки белого экрана ночью.
+   Выбор пользователя — localStorage "oxrana.theme" (light | dark), иначе — как в системе. #}
+<script>(function(){var p=null;try{p=localStorage.getItem("oxrana.theme")}catch(e){}if(p!=="light"&&p!=="dark")p="auto";var d=p==="dark"||(p==="auto"&&!!window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.setAttribute("data-theme",d?"dark":"light");r.setAttribute("data-theme-pref",p)})();</script>

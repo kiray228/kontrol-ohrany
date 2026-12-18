@@ -1,13 +1,20 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge %}
+{% from "_macros.html" import icon, badge, empty %}
 {% block title %}Отчёты{% endblock %}
 {% block heading %}Отчёты{% endblock %}
 {% block sub %}Отчёт клиенту по объекту и рейтинг охранников{% endblock %}
 {% block content %}
 {% if unavailable %}
-<div class="flash flash-warn">Отчёты пока недоступны: модуль отчётов ещё в разработке. Остальная панель работает.</div>
+<div class="flash flash-warn"><div class="flash-text">Отчёты пока недоступны: модуль отчётов ещё в разработке. Остальная панель работает.</div></div>
 {% endif %}
 
+{% if not objects %}
+<section class="card card-flush">
+{% call empty("Отчётов пока нет", "Отчёт строится по объекту. Добавьте объект — и здесь можно будет посмотреть отчёт и скачать PDF.", "reports") %}
+  <a class="btn btn-primary" href="/objects/new">{{ icon("plus") }}<span>Добавить объект</span></a>
+{% endcall %}
+</section>
+{% else %}
 <form method="get" action="/reports" class="filters card" id="report-form">
   <label class="field field-sm field-grow">
     <span>Объект</span>
@@ -15,34 +22,50 @@
       {% for o in objects %}<option value="{{ o.id }}" {{ "selected" if filters.object_id == o.id }}>{{ o.name }}{{ " (не охраняется)" if not o.active }}</option>{% endfor %}
     </select>
   </label>
-  <label class="field field-sm"><span>С</span><input type="date" name="date_from" value="{{ filters.date_from }}"></label>
-  <label class="field field-sm"><span>По</span><input type="date" name="date_to" value="{{ filters.date_to }}"></label>
+  <div class="quick-period field" role="group" aria-label="Быстрый выбор периода">
+    <span class="field-label">Период</span>
+    <div class="seg seg-sm">
+      <a href="#" data-quick-days="7">7 дней</a>
+      <a href="#" data-quick-days="30">30 дней</a>
+      <a href="#" data-quick-month="prev">Прошлый месяц</a>
+    </div>
+  </div>
+  <label class="field field-sm"><span>С</span><input type="date" name="date_from" value="{{ filters.date_from }}" min="2000-01-01" max="2100-12-31"></label>
+  <label class="field field-sm"><span>По</span><input type="date" name="date_to" value="{{ filters.date_to }}" min="2000-01-01" max="2100-12-31"></label>
   <div class="filters-btns">
-    <button type="submit" name="show" value="1" class="btn btn-primary btn-sm">Показать отчёт</button>
-    <button type="submit" formaction="/reports/pdf" class="btn btn-sm" {{ "disabled" if not objects }}>{{ icon("download") }}<span>Скачать PDF</span></button>
+    <button type="submit" name="show" value="1" class="btn btn-primary btn-sm">{{ icon("reports") }}<span>Показать отчёт</span></button>
+    <button type="submit" formaction="/reports/pdf" class="btn btn-sm" title="PDF собирается несколько секунд">{{ icon("download") }}<span>Скачать PDF</span></button>
   </div>
 </form>
+{% endif %}
 
 {% if show %}
 <section class="card card-flush">
   <div class="card-head">
     <h2>Отчёт клиенту</h2>
-    <a class="link-more" href="/reports/view?{{ qs }}" target="_blank" rel="noopener">Открыть в новой вкладке {{ icon("arrow") }}</a>
+    <a class="link-more" href="/reports/view?{{ qs }}" target="_blank" rel="noopener">Открыть в новой вкладке {{ icon("external") }}</a>
   </div>
-  <iframe class="report-frame" src="/reports/view?{{ qs }}" title="Отчёт клиенту"></iframe>
+  <iframe class="report-frame" src="/reports/view?{{ qs }}" title="Отчёт клиенту" loading="lazy"></iframe>
 </section>
 {% endif %}
 
 <section class="card card-flush">
   <div class="card-head">
-    <h2>Рейтинг охранников</h2>
-    <span class="muted small">{{ filters.date_from|date }} — {{ filters.date_to|date }}</span>
+    <h2>Рейтинг охранников <span class="muted small">{{ filters.date_from|date }} — {{ filters.date_to|date }}</span></h2>
+    {% if rating and not unavailable %}
+    <div class="card-head-actions">
+      <a class="btn btn-sm btn-ghost" href="/reports/rating/view?{{ rating_qs }}" target="_blank" rel="noopener" title="Печатная версия: сводка, таблица и методика оценки">{{ icon("external") }}<span>Открыть рейтинг</span></a>
+      <a class="btn btn-sm" href="/reports/rating/pdf?{{ rating_qs }}" data-busy-link title="PDF собирается несколько секунд">{{ icon("download") }}<span>Рейтинг (PDF)</span></a>
+    </div>
+    {% endif %}
   </div>
   {% if unavailable %}
-    <div class="empty">Отчёты пока недоступны.</div>
+    {{ empty("Отчёты пока недоступны", "", "reports") }}
   {% elif rating_error %}
-    <div class="flash flash-bad flash-inset">Не удалось построить рейтинг: {{ rating_error }}</div>
+    <div class="flash flash-bad flash-inset"><div class="flash-text">Не удалось построить рейтинг: {{ rating_error }}</div></div>
+    <div style="height:16px"></div>
   {% elif rating %}
+  {% set level_tone = {"отлично": "ok", "хорошо": "info", "удовлетворительно": "warn", "неудовлетворительно": "bad"} %}
   <div class="table-wrap">
   <table class="table table-rating">
     <thead>
@@ -52,8 +75,8 @@
     {% for r in rating %}
       {% set score = r.score|float if r.score is number else none %}
       <tr>
-        <td class="muted">{{ loop.index }}</td>
-        <td data-label="Охранник">{% if r.guard_id %}<a href="/guards/{{ r.guard_id }}" class="strong">{{ r.full_name|wb }}</a>{% else %}{{ r.full_name|wb }}{% endif %}</td>
+        <td class="cell-rank"><span class="rank rank-{{ loop.index }}">{{ loop.index }}</span></td>
+        <td class="cell-title" data-label="Охранник">{% if r.guard_id %}<a href="/guards/{{ r.guard_id }}" class="strong">{{ r.full_name|wb }}</a>{% else %}{{ r.full_name|wb }}{% endif %}</td>
         <td data-label="Оценка">
           {% if score is none %}<span class="muted" title="Нет данных за период">—</span>{% else %}
           <div class="score score-{{ 'ok' if score >= 80 else ('warn' if score >= 60 else 'bad') }}">
@@ -63,7 +86,7 @@
         </td>
         {% for key, label in columns %}
           {% set v = r.get(key) %}
-          <td data-label="{{ label }}">{% if v is none %}—{% elif v is number and v is not integer %}{{ "%.1f"|format(v)|replace(".", ",") }}{% else %}{{ v }}{% endif %}</td>
+          <td data-label="{{ label }}">{% if v is none %}—{% elif key == "level" and v is string %}{{ badge(v, level_tone.get(v, "off"), "badge-level") }}{% elif v is number and v is not integer %}{{ "%.1f"|format(v)|replace(".", ",") }}{% else %}{{ v }}{% endif %}</td>
         {% endfor %}
       </tr>
     {% endfor %}
@@ -71,7 +94,7 @@
   </table>
   </div>
   {% else %}
-    <div class="empty">За выбранный период смен не было.</div>
+    {{ empty("За выбранный период смен не было", "Выберите другой период — рейтинг считается по сменам, обходам и проверкам.", "guards") }}
   {% endif %}
 </section>
 {% endblock %}

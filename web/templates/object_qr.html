@@ -1,36 +1,43 @@
 {% from "_macros.html" import icon %}<!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>QR-коды · {{ obj.name }}</title>
+{% include "_theme_head.html" %}
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v=19">
-<link rel="stylesheet" href="/static/print.css?v=19">
+<link rel="stylesheet" href="/static/app.css?v=21">
+<link rel="stylesheet" href="/static/print.css?v=21">
 </head>
 <body class="print-body layout-{{ layout }}">
 <header class="print-toolbar no-print">
   <a class="back-link" href="/objects/{{ obj.id }}#checkpoints">{{ icon("back") }} {{ obj.name }}</a>
   <div class="print-toolbar-main">
     <h1>Печать QR-кодов</h1>
-    <span class="muted">{{ items|length }} {{ plural(items|length, "точка", "точки", "точек") }} · лист A4{% if cp %} · <a href="?layout={{ layout }}">все точки</a>{% endif %}</span>
+    <span class="muted">{{ items|length }} {{ plural(items|length, "точка", "точки", "точек") }} · {{ pages|length }} {{ plural(pages|length, "лист", "листа", "листов") }} A4{% if cp %} · <a href="?layout={{ layout }}">все точки</a>{% endif %}</span>
   </div>
-  <div class="seg">
+  <div class="seg" role="group" aria-label="Сколько карточек на листе">
     {% set cp_qs = "&cp=" ~ cp if cp else "" %}
-    <a href="?layout=4{{ cp_qs }}" class="{{ 'on' if layout == '4' }}">4 на листе</a>
-    <a href="?layout=1{{ cp_qs }}" class="{{ 'on' if layout == '1' }}">1 на листе</a>
+    <a href="?layout=4{{ cp_qs }}" class="{{ 'on' if layout == '4' }}"{% if layout == '4' %} aria-current="true"{% endif %}>4 на листе</a>
+    <a href="?layout=1{{ cp_qs }}" class="{{ 'on' if layout == '1' }}"{% if layout == '1' %} aria-current="true"{% endif %}>1 на листе</a>
   </div>
-  <button type="button" class="btn btn-primary" onclick="window.print()">{{ icon("print") }}<span>Печать</span></button>
+  <button type="button" class="btn btn-primary" id="print-btn" {{ "disabled" if not items }}>{{ icon("print") }}<span>Печать</span></button>
 </header>
+<p class="print-tip no-print">Печатайте в масштабе 100% («Фактический размер»), без полей. Карточки разрезайте по пунктиру. Лучше всего — на плотной бумаге или под ламинацию.</p>
 {% if bot_missing %}
-<div class="flash flash-bad no-print print-warning">Имя бота не задано (<code>BOT_USERNAME</code> в <code>.env</code>). Ссылки в QR-кодах ведут на заглушку <code>YOUR_BOT</code> и не откроют бота. Заполните имя бота и перезапустите панель перед печатью.</div>
+<div class="flash flash-bad no-print print-warning"><div class="flash-text">Имя бота не задано (<code>BOT_USERNAME</code> в <code>.env</code>). Ссылки в QR-кодах ведут на заглушку <code>YOUR_BOT</code> и не откроют бота. Заполните имя бота и перезапустите панель перед печатью.</div></div>
 {% endif %}
 {% if not items %}
-<div class="empty no-print">У объекта нет включённых точек обхода. <a href="/objects/{{ obj.id }}#checkpoints">Добавьте точки</a>.</div>
+<div class="empty no-print print-empty">
+  <span class="empty-icon">{{ icon("qr") }}</span>
+  <p class="empty-title">Печатать нечего</p>
+  <p class="empty-text">У объекта нет включённых точек обхода. <a href="/objects/{{ obj.id }}#checkpoints">Добавьте точки</a>.</p>
+</div>
 {% endif %}
 <div class="sheets">
 {% for page in pages %}
-  <section class="sheet">
+  <section class="sheet" aria-label="Лист {{ loop.index }}">
   {% for cp in page %}
     <article class="qr-card">
       <div class="qr-card-top">
@@ -41,7 +48,7 @@
       {% set nlen = cp.name|length %}
       <div class="qr-name{{ ' qr-name-xlong' if nlen > 60 else (' qr-name-long' if nlen > 28 else '') }}" title="{{ cp.name }}">{{ cp.name }}</div>
       <div class="qr-code">{{ qr_svg(cp.link) }}</div>
-      <div class="qr-cta">Наведите камеру телефона</div>
+      <div class="qr-cta">{{ icon("camera") }}<span>Наведите камеру телефона</span></div>
       <div class="qr-help">и нажмите на ссылку — откроется бот и отметит точку обхода</div>
       <div class="qr-foot mono">{{ cp.code }}</div>
     </article>
@@ -49,5 +56,7 @@
   </section>
 {% endfor %}
 </div>
+<script src="/static/app.js?v=21"></script>
+<script>document.getElementById("print-btn").addEventListener("click", function () { window.print(); });</script>
 </body>
 </html>

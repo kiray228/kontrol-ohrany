@@ -1,30 +1,88 @@
-{% from "_macros.html" import icon %}<!doctype html>
-<html lang="ru">
+{% from "_macros.html" import icon, theme_switch %}<!doctype html>
+<html lang="ru" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#111827">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0d1421">
+<meta name="robots" content="noindex, nofollow">
 <title>Вход · Контроль охраны</title>
+{% include "_theme_head.html" %}
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v=19">
+<link rel="stylesheet" href="/static/app.css?v=21">
 </head>
 <body class="login-body">
-<main class="login-card">
+<aside class="login-hero">
   <div class="login-brand">
     <span class="brand-mark">{{ icon("shield") }}</span>
     <div><b>Контроль охраны</b><small>{{ settings.agency_name }}</small></div>
   </div>
-  <h1>Вход в панель</h1>
-  <p class="muted">Для руководителя и диспетчера.</p>
-  <form method="post" action="/login" class="stack">
-    <input type="hidden" name="next" value="{{ next }}">
-    <label class="field">
-      <span>Пароль</span>
-      <input type="password" name="password" autocomplete="current-password" autofocus required>
-    </label>
-    {% if error %}<div class="flash flash-bad">{{ error }}</div>{% endif %}
-    <button type="submit" class="btn btn-primary btn-block">Войти</button>
-  </form>
+  <div class="login-pitch">
+    <h2>Объекты, смены и тревоги — в одном окне</h2>
+    <p>Панель руководителя и диспетчера: кто на посту, как идут обходы и что случилось за смену.</p>
+    <ul class="login-points">
+      <li><span class="pt-ic">{{ icon("map") }}</span><div><b>Карта и тревоги в реальном времени</b>Статус каждого объекта обновляется сам.</div></li>
+      <li><span class="pt-ic">{{ icon("qr") }}</span><div><b>Обходы по QR-кодам</b>Отметка засчитывается, только если охранник был на месте.</div></li>
+      <li><span class="pt-ic">{{ icon("reports") }}</span><div><b>Отчёты клиентам</b>PDF по объекту за любой период — в два клика.</div></li>
+    </ul>
+  </div>
+  <div class="login-status">
+    <span>{{ icon("lock") }} Защищённый вход</span>
+  </div>
+</aside>
+<main class="login-main">
+  <div class="login-theme">{{ theme_switch() }}</div>
+  <div class="login-card">
+    <h1>Вход в панель</h1>
+    <p class="lead">Для руководителя и диспетчера. Введите пароль панели.</p>
+    <form method="post" action="/login" class="stack" id="login-form">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="field">
+        <span>Пароль</span>
+        <span class="pw-wrap">
+          <input type="password" name="password" id="password" autocomplete="current-password" autofocus required
+                 {% if error %}aria-invalid="true" aria-describedby="login-error"{% endif %} aria-label="Пароль">
+          <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">{{ icon("eye") }}</button>
+        </span>
+        <span class="caps-hint" id="caps-hint" hidden>{{ icon("alert-circle") }}Включён Caps Lock — пароль вводится заглавными буквами</span>
+      </label>
+      {% if error %}<div class="flash flash-bad" id="login-error" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+      <button type="submit" class="btn btn-primary btn-block btn-lg">Войти</button>
+    </form>
+    <p class="login-help">Забыли пароль? Его знает администратор, который устанавливал программу.</p>
+  </div>
 </main>
+<script>
+(function () {
+  "use strict";
+  var pw = document.getElementById("password");
+  var toggle = document.getElementById("pw-toggle");
+  var caps = document.getElementById("caps-hint");
+  var eye = '{{ icon("eye")|replace("\n", "") }}', eyeOff = '{{ icon("eye-off")|replace("\n", "") }}';
+  toggle.addEventListener("click", function () {
+    var show = pw.type === "password";
+    pw.type = show ? "text" : "password";
+    toggle.innerHTML = show ? eyeOff : eye;
+    toggle.setAttribute("aria-pressed", show ? "true" : "false");
+    toggle.title = show ? "Скрыть пароль" : "Показать пароль";
+    toggle.setAttribute("aria-label", toggle.title);
+    pw.focus();
+  });
+  function capsCheck(e) { if (e.getModifierState) caps.hidden = !e.getModifierState("CapsLock"); }
+  pw.addEventListener("keydown", capsCheck);
+  pw.addEventListener("keyup", capsCheck);
+  pw.addEventListener("blur", function () { caps.hidden = true; });
+  document.getElementById("login-form").addEventListener("submit", function (e) {
+    var btn = e.target.querySelector("[type=submit]");
+    if (!pw.value) { e.preventDefault(); pw.setAttribute("aria-invalid", "true"); pw.focus(); return; }
+    setTimeout(function () { btn.classList.add("is-busy"); btn.disabled = true; }, 0);
+  });
+  window.addEventListener("pageshow", function () {
+    var btn = document.querySelector("#login-form [type=submit]");
+    btn.classList.remove("is-busy"); btn.disabled = false;
+  });
+})();
+</script>
+<script src="/static/app.js?v=21"></script>
 </body>
 </html>

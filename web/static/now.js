@@ -1,4 +1,5 @@
-/* Главная «Сейчас»: карта объектов, автообновление KPI, смен и ленты тревог. */
+/* Главная «Сейчас»: карта объектов, автообновление KPI, смен, статусов объектов и ленты тревог.
+   Состояние связи видно в шапке: «Обновлено в …», «Обновляем…» или «Нет связи» с баннером. */
 (function () {
   "use strict";
   var REFRESH_MS = 25000;
@@ -6,6 +7,8 @@
   var map = null;
   var markers = {};
   var fitted = false;
+  var loading = false;
+  var lastOk = null;  // время последнего удачного обновления, строка ЧЧ:ММ
 
   var STATUS_TEXT = { green: "В норме", yellow: "Обход просрочен", red: "Тревога", grey: "Нет охраны" };
 
@@ -14,6 +17,7 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  function $(id) { return document.getElementById(id); }
 
   function safeStatus(st) { return STATUS_TEXT.hasOwnProperty(st) ? st : "grey"; }
 
@@ -31,11 +35,11 @@
   }
 
   function initMap() {
-    var el = document.getElementById("now-map");
+    var el = $("now-map");
     if (!el) return;
     if (typeof L === "undefined") {
       el.hidden = true;
-      var fb = document.getElementById("map-fallback");
+      var fb = $("map-fallback");
       if (fb) fb.hidden = false;
       return;
     }
@@ -77,20 +81,62 @@
     }
   }
 
+  function toLogin() {
+    location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
+  }
+
   function getJSON(url, opts) {
     opts = opts || {};
     opts.headers = { Accept: "application/json" };
     opts.credentials = "same-origin";
     return fetch(url, opts).then(function (r) {
-      if (r.status === 401) { location.href = "/login"; throw new Error("auth"); }
+      if (r.status === 401) { toLogin(); throw new Error("auth"); }
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     });
   }
 
-  function setUpdated(text) {
-    var el = document.getElementById("updated-at");
-    if (el) el.textContent = text;
+  // --- состояние связи: шапка страницы и баннер ---
+  function setLive(state, text) {
+    var live = $("live"), label = $("live-text");
+    if (live) live.setAttribute("data-state", state);
+    if (label && text != null) label.textContent = text;
+  }
+  function setUpdated(hms) {
+    var label = $("live-text");
+    if (!label) return;
+    label.textContent = "Обновлено в ";
+    var t = document.createElement("span");
+    t.id = "updated-at";
+    t.textContent = hms;
+    label.appendChild(t);
+    setLive("ok");
+  }
+  function connOk(generatedAt) {
+    lastOk = (generatedAt || "").slice(11, 16) || lastOk;
+    var banner = $("conn-banner");
+    if (banner) banner.hidden = true;
+    setUpdated((generatedAt || "").slice(11, 19));
+  }
+  function connFail() {
+    setLive("error", "Нет связи с сервером");
+    var banner = $("conn-banner");
+    if (!banner) return;
+    if (lastOk && $("conn-since")) $("conn-since").textContent = lastOk;
+    banner.hidden = false;
+  }
+  var initial = $("updated-at");
+  lastOk = initial ? initial.textContent.slice(0, 5) : null;
+
+  function busy(on) {
+    loading = on;
+    var btn = $("refresh-now");
+    if (btn) {
+      btn.disabled = on;
+      var ic = btn.querySelector(".ic");
+      if (ic) ic.classList.toggle("spin", on);
+    }
+    if (on && $("live") && $("live").getAttribute("data-state") !== "error") setLive("loading", "Обновляем…");
   }
 
   // Лента: все события или только важные (warning + critical). Выбор запоминается.
@@ -99,7 +145,9 @@
   function alertsUrl() { return "/api/alerts" + (feedMode === "important" ? "?important=1" : ""); }
   function markFeedButtons() {
     document.querySelectorAll("[data-feed]").forEach(function (a) {
-      a.classList.toggle("on", a.getAttribute("data-feed") === feedMode);
+      var on = a.getAttribute("data-feed") === feedMode;
+      a.classList.toggle("on", on);
+      a.setAttribute("aria-pressed", on ? "true" : "false");
     });
   }
   document.querySelectorAll("[data-feed]").forEach(function (a) {
@@ -115,21 +163,34 @@
   if (feedMode !== "all") getJSON(alertsUrl()).then(applyAlerts).catch(function () {});
 
   function applyAlerts(d) {
-    document.getElementById("alerts-feed").innerHTML = d.html;
-    var pill = document.getElementById("alerts-unseen");
+    var feed = $("alerts-feed");
+    var scroll = feed.scrollTop;
+    feed.innerHTML = d.html;
+    feed.scrollTop = scroll;  // автообновление не сбрасывает прокрутку ленты
+    var pill = $("alerts-unseen");
     pill.textContent = d.unseen_important;
     pill.hidden = !d.unseen_important;
     if (window.OX) window.OX.setUnseen(d.unseen_important || 0);
   }
 
+  function applyNow(d) {
+    $("kpi").innerHTML = d.html.kpi;
+    $("now-shifts").innerHTML = d.html.shifts;
+    if (d.html.objects != null && $("now-objects")) $("now-objects").innerHTML = d.html.objects;
+    updateMap(d.objects);
+  }
+
   function refresh() {
-    getJSON("/api/now").then(function (d) {
-      document.getElementById("kpi").innerHTML = d.html.kpi;
-      document.getElementById("now-shifts").innerHTML = d.html.shifts;
-      updateMap(d.objects);
-      setUpdated((d.generated_at || "").slice(11, 19));
-    }).catch(function (e) { if (e.message !== "auth") setUpdated("— нет связи с сервером"); });
-    getJSON(alertsUrl()).then(applyAlerts).catch(function () {});
+    if (loading) return;
+    busy(true);
+    var now = getJSON("/api/now").then(function (d) {
+      applyNow(d);
+      connOk(d.generated_at);
+    });
+    var alerts = getJSON(alertsUrl()).then(applyAlerts);
+    Promise.all([now, alerts]).catch(function (e) {
+      if (e && e.message !== "auth") connFail();
+    }).then(function () { busy(false); });
   }
 
   // «Просмотрено» и «Отметить все» без перезагрузки страницы
@@ -156,24 +217,25 @@
     getJSON(url, opts).then(function () {
       return getJSON(alertsUrl()).then(applyAlerts);
     }).then(function () {
-      return getJSON("/api/now").then(function (d) {
-        document.getElementById("kpi").innerHTML = d.html.kpi;
-        document.getElementById("now-shifts").innerHTML = d.html.shifts;
-        updateMap(d.objects);
-      });
+      return getJSON("/api/now").then(function (d) { applyNow(d); connOk(d.generated_at); });
     }).then(function () {
       form.querySelectorAll("button").forEach(function (b) { b.disabled = false; });
-    }).catch(function () { form.submit(); });
+      if (kind === "seen-all" && window.OX && window.OX.toast) window.OX.toast("Тревоги отмечены просмотренными");
+    }).catch(function (err) { if (!err || err.message !== "auth") form.submit(); });
   });
 
-  var btn = document.getElementById("refresh-now");
+  var btn = $("refresh-now");
   if (btn) btn.addEventListener("click", refresh);
+  var retry = $("conn-retry");
+  if (retry) retry.addEventListener("click", refresh);
 
   initMap();
   if (window.OX) {
-    var badge = document.getElementById("nav-unseen");
+    var badge = $("nav-unseen");
     window.OX.setUnseen(badge ? parseInt(badge.textContent, 10) || 0 : 0);
   }
   setInterval(function () { if (!document.hidden) refresh(); }, REFRESH_MS);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+  window.addEventListener("online", refresh);
+  window.addEventListener("offline", connFail);
 })();

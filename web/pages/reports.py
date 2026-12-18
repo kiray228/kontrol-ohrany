@@ -93,8 +93,9 @@ def reports_page(request: Request, object_id: str | None = None, date_from: str 
         log.exception("guard_rating упал")
         rating_error = f"{type(exc).__name__}: {exc}"
     qs = urlencode({"object_id": oid or "", "date_from": d_from, "date_to": d_to})
+    rating_qs = urlencode({"date_from": d_from, "date_to": d_to})
     return render(request, "reports.html", active="reports", objects=objects,
-                  filters={"object_id": oid, "date_from": d_from, "date_to": d_to}, qs=qs,
+                  filters={"object_id": oid, "date_from": d_from, "date_to": d_to}, qs=qs, rating_qs=rating_qs,
                   show=bool(show) and oid is not None, rating=rating, columns=_rating_columns(rating),
                   unavailable=unavailable, rating_error=rating_error)
 
@@ -118,6 +119,40 @@ def report_view(object_id: str | None = None, date_from: str | None = None, date
     return HTMLResponse(html)
 
 
+def _pdf_error_message(exc: Exception) -> str:
+    """Понятный текст для страницы «Отчёты пока недоступны», если PDF не построен."""
+    if any(cls.__name__ == "ChromeNotFoundError" for cls in type(exc).__mro__):
+        return ("PDF собирает Google Chrome, а он не найден на компьютере, где работает панель. "
+                "Установите Chrome или укажите путь к нему в CHROME_PATH. Пока можно открыть отчёт "
+                "в браузере и распечатать его в PDF (Ctrl+P).")
+    return f"Не удалось построить PDF: {type(exc).__name__}: {exc}"
+
+
+def _pdf_response(request: Request, make_html, filename: str, ascii_name: str, tmp_name: str):
+    """Общая часть /reports/pdf и /reports/rating/pdf: HTML → PDF через reports.build.render_pdf."""
+    try:
+        build = _reports_module()
+        html = make_html(build)
+        with tempfile.TemporaryDirectory(prefix="oxrana_pdf_") as tmp:
+            out = Path(build.render_pdf(html, Path(tmp) / tmp_name))
+            data = out.read_bytes()
+    except (ReportsUnavailable, NotImplementedError):
+        return render(request, "report_unavailable_page.html", active="reports", message="")
+    except Exception as exc:
+        log.exception("PDF не построен: %s", tmp_name)
+        return render(request, "report_unavailable_page.html", active="reports", status_code=500,
+                      message=_pdf_error_message(exc))
+    return Response(data, media_type="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}",
+    })
+
+
+def _dmy(day: str) -> str:
+    """2026-12-18 → 18.12.2026 (для имени файла)."""
+    y, m, d = day.split("-")
+    return f"{d}.{m}.{y}"
+
+
 @router.get("/reports/pdf")
 def report_pdf(request: Request, object_id: str | None = None, date_from: str | None = None,
                date_to: str | None = None):
@@ -125,21 +160,34 @@ def report_pdf(request: Request, object_id: str | None = None, date_from: str | 
     obj = row("SELECT id, name FROM objects WHERE id = ?", (oid,)) if oid else None
     if not obj:
         raise HTTPException(404, "Объект не найден")
+    safe_name = re.sub(r'[\\/:*?"<>|]+', " ", obj["name"]).strip() or "объект"
+    return _pdf_response(
+        request, lambda build: build.build_report_html(oid, d_from, d_to),
+        filename=f"Отчёт {safe_name} {d_from} — {d_to}.pdf",
+        ascii_name=f"report_{oid}_{d_from}_{d_to}.pdf", tmp_name="report.pdf")
+
+
+@router.get("/reports/rating/view")
+def rating_view(date_from: str | None = None, date_to: str | None = None):
+    _, d_from, d_to = _params(None, date_from, date_to)
     try:
         build = _reports_module()
-        html = build.build_report_html(oid, d_from, d_to)
-        with tempfile.TemporaryDirectory(prefix="oxrana_pdf_") as tmp:
-            out = Path(build.render_pdf(html, Path(tmp) / "report.pdf"))
-            data = out.read_bytes()
+        if not hasattr(build, "build_rating_html"):  # старая версия reports/ без печатного рейтинга
+            return _unavailable_html()
+        html = build.build_rating_html(d_from, d_to)
     except (ReportsUnavailable, NotImplementedError):
-        return render(request, "report_unavailable_page.html", active="reports", message="")
+        return _unavailable_html()
     except Exception as exc:
-        log.exception("PDF-отчёт не построен")
-        return render(request, "report_unavailable_page.html", active="reports", status_code=500,
-                      message=f"Не удалось построить PDF: {type(exc).__name__}: {exc}")
-    safe_name = re.sub(r'[\\/:*?"<>|]+', " ", obj["name"]).strip() or "объект"
-    filename = f"Отчёт {safe_name} {d_from} — {d_to}.pdf"
-    ascii_name = f"report_{oid}_{d_from}_{d_to}.pdf"
-    return Response(data, media_type="application/pdf", headers={
-        "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}",
-    })
+        log.exception("build_rating_html упал")
+        return _unavailable_html(f"Ошибка построения рейтинга: {type(exc).__name__}: {exc}")
+    return HTMLResponse(html)
+
+
+@router.get("/reports/rating/pdf")
+def rating_pdf(request: Request, date_from: str | None = None, date_to: str | None = None):
+    _, d_from, d_to = _params(None, date_from, date_to)
+    period = f"{_dmy(d_from)}-{_dmy(d_to)}"
+    return _pdf_response(
+        request, lambda build: build.build_rating_html(d_from, d_to),
+        filename=f"Рейтинг охранников {period}.pdf",
+        ascii_name=f"rating_{period}.pdf", tmp_name="rating.pdf")

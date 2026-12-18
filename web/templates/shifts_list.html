@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, selfie, pager %}
+{% from "_macros.html" import icon, badge, selfie, pager, empty %}
 {% from "_filters.html" import filter_bar %}
 {% block title %}Смены{% endblock %}
 {% block heading %}Журнал смен{% endblock %}
-{% block sub %}{{ filters.date_from|date }} — {{ filters.date_to|date }}{% endblock %}
+{% block sub %}{{ filters.date_from|date }} — {{ filters.date_to|date }} · {{ total }} {{ plural(total, "смена", "смены", "смен") }}{% endblock %}
 {% block content %}
 {{ filter_bar("/shifts", filters, objects, guards) }}
 
-<div class="chips">
+<div class="chips" aria-label="Итоги за период">
   <span class="chip">Смен: <b>{{ summary.shifts or 0 }}</b></span>
   <span class="chip">Отработано: <b>{{ ((summary.minutes or 0) / 60)|round|int }} ч</b></span>
   <span class="chip" title="Подтверждённые геолокацией — только они засчитываются в обход">Отметок точек: <b>{{ summary.scans or 0 }}</b></span>
@@ -22,21 +22,21 @@
   <table class="table table-shifts">
     <thead>
       <tr>
-        <th>Селфи</th><th>Охранник</th><th>Объект</th><th>Смена</th><th>Длительность</th>
-        <th title="Расстояние до объекта при заступлении">Заступил</th>
-        <th title="Отметки, подтверждённые геолокацией; без подтверждения — отдельно">Отметки</th>
-        <th title="Проверки бодрствования: пройдено / пропущено">Проверки</th><th></th>
+        <th scope="col"><span class="sr-only">Селфи</span></th><th scope="col">Охранник</th><th scope="col">Объект</th><th scope="col">Смена</th><th scope="col">Длительность</th>
+        <th scope="col" title="Расстояние до объекта при заступлении">Заступил</th>
+        <th scope="col" title="Отметки, подтверждённые геолокацией; без подтверждения — отдельно">Отметки</th>
+        <th scope="col" title="Проверки бодрствования: пройдено / пропущено">Проверки</th><th scope="col"><span class="sr-only">Действия</span></th>
       </tr>
     </thead>
     <tbody>
     {% for s in items %}
-      <tr>
+      <tr class="has-selfie row-link" data-href="/shifts/{{ s.id }}">
         <td class="cell-selfie">{{ selfie(s.start_selfie, "sm") }}</td>
-        <td data-label="Охранник"><a href="/guards/{{ s.guard_id }}" class="strong">{{ s.guard_name|wb }}</a></td>
+        <td class="cell-title" data-label="Охранник"><a href="/guards/{{ s.guard_id }}" class="strong">{{ s.guard_name|wb }}</a></td>
         <td data-label="Объект"><a href="/objects/{{ s.object_id }}">{{ s.object_name|wb }}</a></td>
         <td data-label="Смена">
-          {{ s.started_at|dt }}
-          <div class="muted small">{% if s.ended_at %}до {{ s.ended_at|dt if s.ended_at[:10] != s.started_at[:10] else s.ended_at|time }}{% else %}<span class="status status-green"><span class="dot dot-green"></span>идёт сейчас</span>{% endif %}</div>
+          <span class="num">{{ s.started_at|dt }}</span>
+          <div class="muted small">{% if s.ended_at %}до {{ s.ended_at|dt if s.ended_at[:10] != s.started_at[:10] else s.ended_at|time }}{% else %}<span class="status status-green"><span class="dot dot-green" aria-hidden="true"></span>идёт сейчас</span>{% endif %}</div>
         </td>
         <td data-label="Длительность">{{ duration(s.started_at, s.ended_at) }}</td>
         <td data-label="Заступил">
@@ -54,7 +54,7 @@
           {% if s.awake_missed %}<span class="text-bad strong" title="Не ответил"> · {{ s.awake_missed }} ✗</span>{% endif %}
           {% else %}<span class="muted">—</span>{% endif %}
         </td>
-        <td class="cell-actions"><a class="btn btn-ghost btn-sm" href="/shifts/{{ s.id }}">Открыть</a></td>
+        <td class="cell-actions"><a class="btn btn-sm" href="/shifts/{{ s.id }}">Открыть</a></td>
       </tr>
     {% endfor %}
     </tbody>
@@ -62,7 +62,9 @@
   </div>
   {{ pager(page, pages, base_qs, "/shifts") }}
   {% else %}
-  <div class="empty">За выбранный период смен нет.</div>
+  {% call empty("За выбранный период смен нет", "Измените период или сбросьте фильтры по объекту и охраннику.", "shifts") %}
+    <a class="btn btn-sm" href="/shifts">Сбросить фильтры</a>
+  {% endcall %}
   {% endif %}
 </section>
 {% endblock %}

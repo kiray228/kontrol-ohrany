@@ -1,30 +1,39 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, field_error, selfie %}
+{% from "_macros.html" import icon, badge, field_error, form_errors, invalid, selfie, empty %}
 {% block title %}{{ g.full_name or "Новый охранник" }}{% endblock %}
 {% block back %}<a class="back-link" href="/guards">{{ icon("back") }} Охранники</a>{% endblock %}
 {% block heading %}{{ g.full_name if g.id else "Новый охранник" }}{% endblock %}
 {% block sub %}
-{% if g.id %}{{ ROLES.get(g.role, g.role) }}{% if not g.active %} · {{ badge("деактивирован", "off") }}{% endif %}{% if open_shift %} · <a href="/shifts/{{ open_shift.id }}" class="status status-green"><span class="dot dot-green"></span>на смене: {{ open_shift.object_name }}</a>{% endif %}
+{% if g.id %}<span>{{ ROLES.get(g.role, g.role) }}</span>{% if not g.active %}{{ badge("деактивирован", "off") }}{% endif %}{% if open_shift %}<a href="/shifts/{{ open_shift.id }}" class="status status-green"><span class="dot dot-green" aria-hidden="true"></span>на смене: {{ open_shift.object_name }}</a>{% endif %}
 {% else %}После сохранения появится ссылка-приглашение в Telegram-бота{% endif %}
 {% endblock %}
+{% block actions %}
+{% if g.id %}
+<a class="btn btn-ghost" href="/shifts?guard_id={{ g.id }}">{{ icon("shifts") }}<span>Все смены</span></a>
+{% if g.phone %}<a class="btn" href="tel:{{ g.phone }}">{{ icon("phone") }}<span>Позвонить</span></a>{% endif %}
+{% endif %}
+{% endblock %}
 {% block content %}
-<div class="split">
+<div class="split split-reorder">
   <div class="split-main">
-    <section class="card">
+    <section class="card ord-1">
       <h2 class="card-title">Данные охранника</h2>
-      <form method="post" action="{{ '/guards/%d' % g.id if g.id else '/guards/new' }}" class="form-grid" novalidate>
+      {{ form_errors(errors) }}
+      <form method="post" action="{{ '/guards/%d' % g.id if g.id else '/guards/new' }}" class="form-grid" novalidate data-unsaved>
         <label class="field span-2">
-          <span>ФИО *</span>
-          <input name="full_name" value="{{ g.full_name or '' }}" required maxlength="200" placeholder="Фамилия Имя Отчество">
+          <span>ФИО <span class="req" aria-hidden="true">*</span></span>
+          <input name="full_name" value="{{ g.full_name or '' }}" required aria-required="true" maxlength="200" placeholder="Фамилия Имя Отчество" autocomplete="name"{{ invalid(errors, "full_name") }}>
           {{ field_error(errors, "full_name") }}
         </label>
         <label class="field">
           <span>Телефон</span>
-          <input name="phone" type="tel" value="{{ g.phone or '' }}" maxlength="40" placeholder="+7 700 000 00 00">
+          <input name="phone" type="tel" value="{{ g.phone or '' }}" maxlength="40" placeholder="+7 700 000 00 00" autocomplete="tel"{{ invalid(errors, "phone") }}>
+          <small class="field-help">По нему диспетчер звонит охраннику прямо из панели.</small>
+          {{ field_error(errors, "phone") }}
         </label>
         <label class="field">
           <span>Роль</span>
-          <select name="role">
+          <select name="role"{{ invalid(errors, "role") }}>
             {% for key, label in ROLES.items() %}<option value="{{ key }}" {{ "selected" if g.role == key }}>{{ label }}</option>{% endfor %}
           </select>
           {{ field_error(errors, "role") }}
@@ -35,32 +44,34 @@
             <option value="">— не закреплён —</option>
             {% for o in objects %}<option value="{{ o.id }}" {{ "selected" if g.object_id == o.id }}>{{ o.name }}{{ " (не охраняется)" if not o.active }}</option>{% endfor %}
           </select>
+          <small class="field-help">Заступать можно и на другие объекты — это только подсказка.</small>
         </label>
         <label class="field">
           <span>Удостоверение действует до</span>
-          <input name="license_until" type="date" value="{{ (g.license_until or '')[:10] }}">
-          {% if g.id and g.license_until %}{% set lic_tone, lic_text = license_state(g.license_until) %}{% if lic_tone in ("warn", "bad") %}<small class="lic lic-{{ lic_tone }}">{{ lic_text }}</small>{% endif %}{% endif %}
+          <input name="license_until" type="date" min="2000-01-01" max="2100-12-31" value="{{ (g.license_until or '')[:10] }}"{{ invalid(errors, "license_until") }}>
+          {% if g.id and g.license_until and not errors.get("license_until") %}{% set lic_tone, lic_text = license_state(g.license_until) %}{% if lic_tone in ("warn", "bad") %}<small class="lic lic-{{ lic_tone }}">{{ lic_text }}</small>{% else %}<small class="field-help">За 30 дней до конца срока придёт напоминание.</small>{% endif %}
+          {% else %}<small class="field-help">За 30 дней до конца срока придёт напоминание.</small>{% endif %}
           {{ field_error(errors, "license_until") }}
         </label>
         <div class="form-actions span-2">
-          <button type="submit" class="btn btn-primary">{{ "Сохранить" if g.id else "Добавить охранника" }}</button>
-          <a class="btn btn-ghost" href="/guards">Отмена</a>
+          <button type="submit" class="btn btn-primary">{{ icon("check") }}<span>{{ "Сохранить" if g.id else "Добавить охранника" }}</span></button>
+          <a class="btn btn-ghost" href="{{ '/guards/%d' % g.id if g.id else '/guards' }}">Отмена</a>
         </div>
       </form>
     </section>
 
     {% if g.id %}
-    <section class="card card-flush">
+    <section class="card card-flush ord-3">
       <div class="card-head"><h2>Последние смены</h2><a class="link-more" href="/shifts?guard_id={{ g.id }}">Все {{ icon("arrow") }}</a></div>
       {% if shifts %}
       <div class="table-wrap">
       <table class="table">
-        <thead><tr><th></th><th>Начало</th><th>Объект</th><th>Длительность</th><th>Отметок</th><th>Проверки</th></tr></thead>
+        <thead><tr><th scope="col"><span class="sr-only">Селфи</span></th><th scope="col">Начало</th><th scope="col">Объект</th><th scope="col">Длительность</th><th scope="col">Отметок</th><th scope="col">Проверки</th></tr></thead>
         <tbody>
         {% for s in shifts %}
-          <tr>
-            <td>{{ selfie(s.start_selfie, "xs") }}</td>
-            <td data-label="Начало"><a href="/shifts/{{ s.id }}">{{ s.started_at|dt }}</a></td>
+          <tr class="has-selfie">
+            <td class="cell-selfie">{{ selfie(s.start_selfie, "xs") }}</td>
+            <td class="cell-title" data-label="Начало"><a href="/shifts/{{ s.id }}" class="strong">{{ s.started_at|dt }}</a></td>
             <td data-label="Объект">{{ s.object_name|wb }}
               {% if s.start_distance_m is not none and s.start_distance_m > s.radius_m %}<div class="small text-bad">заступил в {{ s.start_distance_m|dist }}</div>{% endif %}</td>
             <td data-label="Длительность">{% if s.ended_at %}{{ duration(s.started_at, s.ended_at) }}{% else %}<span class="status status-green">идёт</span>{% endif %}</td>
@@ -71,35 +82,47 @@
         </tbody>
       </table>
       </div>
-      {% else %}<div class="empty">Смен ещё не было.</div>{% endif %}
+      {% else %}{{ empty("Смен ещё не было", "Смена появится, когда охранник заступит через бота.", "shifts") }}{% endif %}
     </section>
     {% endif %}
   </div>
 
-  {% if g.id %}
   <aside class="split-side">
-    <section class="card" id="invite">
+  {% if g.id %}
+    <section class="card ord-2" id="invite">
       <h2 class="card-title">{{ icon("telegram") }} Telegram</h2>
       {% if g.tg_user_id %}
-        <p class="status status-green">{{ icon("check") }}Привязан{{ " к @" ~ g.tg_username if g.tg_username }}</p>
-        <p class="muted small">Telegram ID {{ g.tg_user_id }}. Охранник заступает на смену и отмечает точки через бота.</p>
+        <div class="tg-linked">{{ icon("check-circle") }}<div><b>Привязан{{ " к @" ~ g.tg_username if g.tg_username }}</b><div class="small">Telegram ID {{ g.tg_user_id }}</div></div></div>
+        <p class="muted small">Охранник заступает на смену и отмечает точки через бота.</p>
         <p class="muted small">Сменил телефон или аккаунт? Создайте новое приглашение — текущая привязка сбросится.</p>
       {% else %}
-        <p>Отправьте охраннику ссылку или покажите QR-код. Он откроет бота, нажмёт «Старт» — и аккаунт привяжется.</p>
+        <ol class="steps small">
+          <li>Отправьте охраннику ссылку или покажите QR-код.</li>
+          <li>Он откроет бота в Telegram и нажмёт «Старт».</li>
+          <li>Аккаунт привяжется — здесь появится отметка.</li>
+        </ol>
         {% if bot_missing %}
-        <div class="flash flash-warn">Имя бота не задано (<code>BOT_USERNAME</code> в <code>.env</code>), ссылка пока не откроет бота.</div>
+        <div class="flash flash-warn"><div class="flash-text">Имя бота не задано (<code>BOT_USERNAME</code> в <code>.env</code>), ссылка пока не откроет бота.</div></div>
         {% endif %}
         {% if invite_link %}
-        <div class="invite-qr">{{ qr_svg(invite_link) }}</div>
+        <div class="invite-box">
+          <div class="invite-qr">{{ qr_svg(invite_link) }}</div>
+        </div>
         <div class="copy-row">
-          <input type="text" readonly value="{{ invite_link }}" id="invite-link" aria-label="Ссылка-приглашение">
+          <input type="text" readonly value="{{ invite_link }}" id="invite-link" aria-label="Ссылка-приглашение" onfocus="this.select()">
           <button type="button" class="btn btn-sm" data-copy="#invite-link">{{ icon("copy") }}<span>Копировать</span></button>
+        </div>
+        <div class="invite-actions">
+          <a class="btn btn-primary btn-sm" href="https://t.me/share/url?url={{ invite_link|urlencode }}&text={{ ('Приглашение в бот «Контроль охраны». Откройте ссылку и нажмите «Старт».')|urlencode }}"
+             target="_blank" rel="noopener" data-share-url="{{ invite_link }}" data-share-title="Приглашение в бот охраны"
+             data-share-text="Откройте ссылку и нажмите «Старт» в Telegram.">{{ icon("share") }}<span>Отправить охраннику</span></a>
         </div>
         {% endif %}
       {% endif %}
       {% if g.invite_code or g.tg_user_id %}
       <form method="post" action="/guards/{{ g.id }}/invite" class="mt"
-            data-confirm="{{ 'Привязка к Telegram будет сброшена, старая ссылка перестанет работать. Продолжить?' if g.tg_user_id else 'Старая ссылка-приглашение перестанет работать. Создать новую?' }}">
+            data-confirm="{{ 'Привязка к Telegram будет сброшена: охраннику нужно будет заново открыть новую ссылку. Старая ссылка перестанет работать.' if g.tg_user_id else 'Старая ссылка-приглашение перестанет работать. Охраннику нужно будет отправить новую.' }}"
+            data-confirm-title="Создать новое приглашение?" data-confirm-ok="Создать новое" data-confirm-tone="warn">
         <button type="submit" class="btn btn-ghost btn-sm">{{ icon("refresh") }}<span>Новое приглашение</span></button>
       </form>
       {% else %}
@@ -109,21 +132,33 @@
       {% endif %}
     </section>
 
-    <section class="card">
-      <h2 class="card-title">Доступ</h2>
+    <section class="card ord-4{{ ' danger-zone' if g.active }}">
+      <h2 class="card-title">Доступ к боту</h2>
       {% if g.active %}
-        <p class="muted small">Деактивированный охранник не сможет заступать на смену через бота. История смен сохранится.</p>
-        <form method="post" action="/guards/{{ g.id }}/active" data-confirm="Деактивировать «{{ g.full_name }}»?{{ ' Он сейчас на смене.' if open_shift }}">
+        <p class="muted small">Деактивированный охранник не сможет заступать на смену через бота. История смен сохранится, вернуть доступ можно в любой момент.</p>
+        <form method="post" action="/guards/{{ g.id }}/active"
+              data-confirm="«{{ g.full_name }}» больше не сможет заступать на смену через бота.{{ ' Сейчас он на смене: эту смену он сможет сдать и подать SOS, новые смены — нет.' if open_shift }} История смен сохранится."
+              data-confirm-title="Деактивировать охранника?" data-confirm-ok="Деактивировать">
           <button type="submit" class="btn btn-danger btn-sm">Деактивировать</button>
         </form>
       {% else %}
         <p class="muted small">Охранник деактивирован и не может пользоваться ботом.</p>
         <form method="post" action="/guards/{{ g.id }}/active">
-          <button type="submit" class="btn btn-sm">Вернуть доступ</button>
+          <button type="submit" class="btn btn-sm">{{ icon("check") }}<span>Вернуть доступ</span></button>
         </form>
       {% endif %}
     </section>
-  </aside>
+  {% else %}
+    <section class="card ord-2">
+      <h2 class="card-title">{{ icon("telegram") }} Что будет дальше</h2>
+      <ol class="steps">
+        <li>Сохраните карточку охранника.</li>
+        <li>Появится ссылка-приглашение и QR-код — отправьте их охраннику.</li>
+        <li>Охранник откроет бота, нажмёт «Старт» и сможет заступать на смену.</li>
+      </ol>
+      <p class="muted small" style="margin:0">Ничего устанавливать не нужно — бот работает в обычном Telegram.</p>
+    </section>
   {% endif %}
+  </aside>
 </div>
 {% endblock %}

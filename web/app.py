@@ -187,7 +187,7 @@ async def http_error(request: Request, exc: StarletteHTTPException):
         return PlainTextResponse(texts.get(exc.status_code, "Ошибка"), status_code=exc.status_code,
                                  headers=headers)
     titles = {404: "Страница не найдена", 400: "Неверный запрос", 403: "Доступ запрещён"}
-    return render(request, "error.html", status_code=exc.status_code,
+    return render(request, "error.html", status_code=exc.status_code, code=exc.status_code,
                   title=titles.get(exc.status_code, "Ошибка"),
                   message=exc.detail if isinstance(exc.detail, str) and exc.detail not in
                   ("Not Found", "Bad Request", "Forbidden") else "")

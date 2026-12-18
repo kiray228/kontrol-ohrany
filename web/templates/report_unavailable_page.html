@@ -4,8 +4,10 @@
 {% block back %}<a class="back-link" href="/reports">{{ icon("back") }} Отчёты</a>{% endblock %}
 {% block heading %}Отчёты пока недоступны{% endblock %}
 {% block content %}
-<section class="card empty-card">
-  <p>{{ message or "Модуль отчётов ещё не готов. Остальная панель работает." }}</p>
-  <p><a class="btn btn-primary" href="/reports">Вернуться</a></p>
+<section class="card error-page">
+  <span class="empty-icon" style="margin:0 auto 14px">{{ icon("reports") }}</span>
+  <h2>{{ "Не удалось построить отчёт" if message else "Модуль отчётов ещё не готов" }}</h2>
+  <p>{{ message or "Остальная панель работает. Попробуйте позже." }}</p>
+  <div class="error-actions"><a class="btn btn-primary" href="/reports">{{ icon("back") }}<span>Вернуться к отчётам</span></a></div>
 </section>
 {% endblock %}

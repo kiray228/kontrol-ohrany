@@ -5,18 +5,41 @@
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=">
 {% endblock %}
 {% block heading %}Сейчас{% endblock %}
-{% block sub %}Обновлено в <span id="updated-at">{{ snap.generated_at[11:19] }}</span> · автообновление каждые 25 секунд{% endblock %}
+{% block sub %}
+<span class="live" id="live" data-state="ok">
+  <span class="live-dot" aria-hidden="true"></span>
+  <span id="live-text">Обновлено в <span id="updated-at">{{ snap.generated_at[11:19] }}</span></span>
+</span>
+<span class="muted live-note"><span class="hide-sm">· </span>обновляется само каждые 25 секунд</span>
+{% endblock %}
 {% block actions %}
-<button type="button" class="btn btn-ghost" id="refresh-now">{{ icon("refresh") }}<span>Обновить</span></button>
+<button type="button" class="btn" id="refresh-now" title="Обновить данные сейчас">{{ icon("refresh") }}<span>Обновить</span></button>
 {% endblock %}
 {% block content %}
-<section id="kpi" aria-live="polite">{% include "_now_kpi.html" %}</section>
+<div class="flash flash-warn" id="conn-banner" role="alert" hidden>
+  <div class="flash-text"><b>Нет связи с сервером.</b> На экране данные на <span id="conn-since">{{ snap.generated_at[11:16] }}</span> — они могут быть устаревшими. Панель сама повторит попытку.
+    <div><button type="button" class="btn btn-sm" id="conn-retry">{{ icon("refresh") }}<span>Повторить сейчас</span></button></div>
+  </div>
+</div>
+
+{% if not kpi.objects_total and not shifts %}
+<section class="card">
+  <h2 class="card-title">Добро пожаловать! Три шага, чтобы начать</h2>
+  <div class="onboarding">
+    <div class="onb-step"><b><span class="onb-n">1</span>Добавьте объект</b><p>Адрес, точка на карте и как часто нужен обход.</p><a class="btn btn-primary btn-sm" href="/objects/new">{{ icon("plus") }}<span>Новый объект</span></a></div>
+    <div class="onb-step"><b><span class="onb-n">2</span>Точки обхода и QR</b><p>Добавьте точки и распечатайте QR-карточки, чтобы повесить их на месте.</p><a class="btn btn-sm" href="/objects">{{ icon("qr") }}<span>К объектам</span></a></div>
+    <div class="onb-step"><b><span class="onb-n">3</span>Пригласите охранников</b><p>Отправьте ссылку-приглашение — охранник откроет бота и начнёт работу.</p><a class="btn btn-sm" href="/guards/new">{{ icon("guards") }}<span>Новый охранник</span></a></div>
+  </div>
+</section>
+{% endif %}
+
+<section id="kpi" aria-label="Главные показатели">{% include "_now_kpi.html" %}</section>
 
 <div class="now-grid">
-  <section class="card card-flush">
+  <section class="card card-flush" aria-labelledby="map-title">
     <div class="card-head">
-      <h2>Карта объектов</h2>
-      <div class="legend">
+      <h2 id="map-title">Карта объектов</h2>
+      <div class="legend" aria-hidden="true">
         <span><i class="dot dot-green"></i>в норме</span>
         <span><i class="dot dot-yellow"></i>обход просрочен</span>
         <span><i class="dot dot-red"></i>тревога</span>
@@ -24,18 +47,21 @@
       </div>
     </div>
     <div id="now-map" class="map map-now" role="region" aria-label="Карта объектов"></div>
-    <div class="map-fallback muted" id="map-fallback" hidden>Карта не загрузилась (нет доступа к интернету). Статусы объектов — в таблице ниже.</div>
+    <div class="map-fallback muted" id="map-fallback" hidden>{{ icon("wifi-off") }}Карта не загрузилась. Статусы объектов — в списке ниже.</div>
+    <div class="map-card-foot" id="now-objects">{% include "_now_objects.html" %}</div>
   </section>
 
-  <section class="card card-flush alerts-card" id="alerts">
+  <section class="card card-flush alerts-card" id="alerts" aria-labelledby="alerts-title">
     <div class="card-head">
-      <h2>Тревоги <span class="count-pill" id="alerts-unseen" title="Непросмотренные важные тревоги"{% if not feed.unseen_important %} hidden{% endif %}>{{ feed.unseen_important }}</span></h2>
+      <h2 id="alerts-title">Тревоги <span class="count-pill" id="alerts-unseen" title="Непросмотренные важные тревоги"{% if not feed.unseen_important %} hidden{% endif %}>{{ feed.unseen_important }}</span></h2>
       <div class="feed-tools">
         <div class="seg seg-sm" role="group" aria-label="Какие события показывать">
-          <a href="#alerts" data-feed="all" class="on">Все</a>
-          <a href="#alerts" data-feed="important">Важные</a>
+          <a href="#alerts" data-feed="all" class="on" aria-pressed="true">Все</a>
+          <a href="#alerts" data-feed="important" aria-pressed="false">Важные</a>
         </div>
-        <form method="post" action="/alerts/seen-all" data-js="seen-all">
+        <form method="post" action="/alerts/seen-all" data-js="seen-all"
+              data-confirm="Отметить просмотренными все тревоги, которые сейчас видны в ленте? Красные метки тревог на карте погаснут."
+              data-confirm-ok="Отметить все" data-confirm-tone="info">
           <input type="hidden" name="max_id" value="{{ feed_max_id }}">
           <input type="hidden" name="important" value="0">
           <button type="submit" class="btn btn-ghost btn-sm" title="Отметить все тревоги просмотренными">{{ icon("check") }}<span>Отметить все</span></button>
@@ -46,9 +72,9 @@
   </section>
 </div>
 
-<section class="card card-flush">
+<section class="card card-flush" aria-labelledby="shifts-title">
   <div class="card-head">
-    <h2>Открытые смены</h2>
+    <h2 id="shifts-title">Открытые смены</h2>
     <a class="link-more" href="/shifts">Журнал смен {{ icon("arrow") }}</a>
   </div>
   <div id="now-shifts">{% include "_now_shifts.html" %}</div>
@@ -58,5 +84,5 @@
 <script>window.NOW_DATA = {{ {"objects": snap.objects, "center": map_center}|tojson }};</script>
 <script src="/static/vendor/leaflet/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
 <script src="/static/map.js?v=20"></script>
-<script src="/static/now.js?v=20"></script>
+<script src="/static/now.js?v=21"></script>
 {% endblock %}

@@ -1,25 +1,29 @@
-{% from "_macros.html" import icon %}<!doctype html>
-<html lang="ru">
+{% from "_macros.html" import icon, theme_switch %}<!doctype html>
+<html lang="ru" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#111827">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0d1421">
 <title>{% block title %}Контроль охраны{% endblock %} · {{ settings.agency_name }}</title>
+{% include "_theme_head.html" %}
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v=20">
+<link rel="stylesheet" href="/static/app.css?v=21">
 {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
+<a class="skip-link" href="#main">Перейти к содержимому</a>
 <div class="layout">
   <aside class="side" id="side">
     <div class="brand">
-      <a class="brand-link" href="/">
+      <a class="brand-link" href="/" aria-label="Контроль охраны — на главную">
         <span class="brand-mark">{{ icon("shield") }}</span>
-        <span class="brand-text"><b>Контроль охраны</b><small>{{ settings.agency_name }}</small></span>
+        <span class="brand-text"><b>Контроль охраны</b><small title="{{ settings.agency_name }}">{{ settings.agency_name }}</small></span>
       </a>
-      <button type="button" class="burger{{ ' has-alerts' if nav_unseen }}" id="burger" aria-label="Меню" aria-expanded="false">{{ icon("menu") }}</button>
+      <button type="button" class="burger{{ ' has-alerts' if nav_unseen }}" id="burger" aria-label="Открыть меню" aria-expanded="false" aria-controls="nav">{{ icon("menu") }}</button>
     </div>
-    <nav class="nav" id="nav">
+    <nav class="nav" id="nav" aria-label="Разделы панели">
+      <div class="nav-links">
       {% for key, href, label, ic in [
         ("now", "/", "Сейчас", "now"),
         ("objects", "/objects", "Объекты", "objects"),
@@ -30,16 +34,24 @@
       ] %}
       <a href="{{ href }}" class="{{ 'active' if active == key }}"{% if active == key %} aria-current="page"{% endif %}>
         {{ icon(ic) }}<span>{{ label }}</span>
-        {% if key == "now" %}<span class="nav-badge" id="nav-unseen" title="Непросмотренные тревоги"{% if not nav_unseen %} hidden{% endif %}>{{ nav_unseen }}</span>{% endif %}
+        {% if key == "now" %}<span class="nav-badge" id="nav-unseen" title="Непросмотренные важные тревоги"{% if not nav_unseen %} hidden{% endif %}>{{ nav_unseen }}</span>{% endif %}
       </a>
       {% endfor %}
-      <form method="post" action="/logout" class="nav-logout">
-        <button type="submit">{{ icon("logout") }}<span>Выйти</span></button>
-      </form>
+      </div>
+      <div class="nav-foot">
+        <div class="nav-theme">
+          <span class="nav-theme-label">Тема</span>
+          {{ theme_switch() }}
+        </div>
+        <form method="post" action="/logout" class="nav-logout">
+          <button type="submit">{{ icon("logout") }}<span>Выйти</span></button>
+        </form>
+      </div>
     </nav>
   </aside>
+  <div class="nav-scrim" id="nav-scrim" hidden></div>
 
-  <main class="main">
+  <main class="main" id="main" tabindex="-1">
     <header class="page-head">
       <div class="page-title">
         {% block back %}{% endblock %}
@@ -48,18 +60,41 @@
       </div>
       <div class="page-actions">{% block actions %}{% endblock %}</div>
     </header>
+    {% if flashes %}
+    <div class="flashes">
     {% for tone, text in flashes %}
-    <div class="flash flash-{{ tone }}" role="status">{{ text }}</div>
+      <div class="flash flash-{{ tone }}" role="{{ 'alert' if tone == 'bad' else 'status' }}">
+        <div class="flash-text">{{ text }}</div>
+        <button type="button" class="flash-close" aria-label="Скрыть сообщение" data-dismiss>{{ icon("x") }}</button>
+      </div>
     {% endfor %}
+    </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>
 
-<div class="lightbox" id="lightbox" hidden>
-  <button type="button" class="lightbox-close" aria-label="Закрыть">{{ icon("x") }}</button>
-  <img alt="">
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фото" hidden>
+  <button type="button" class="lightbox-close" aria-label="Закрыть просмотр">{{ icon("x") }}</button>
+  <img alt="Фото крупно">
 </div>
-<script src="/static/app.js?v=19"></script>
+
+<dialog class="modal" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+  <form method="dialog" class="modal-box">
+    <span class="modal-icon">{{ icon("incidents") }}</span>
+    <div class="modal-body">
+      <h2 id="confirm-title">Подтвердите действие</h2>
+      <p id="confirm-text"></p>
+    </div>
+    <div class="modal-actions">
+      <button type="submit" value="cancel" class="btn" id="confirm-cancel">Отмена</button>
+      <button type="submit" value="ok" class="btn btn-danger-solid" id="confirm-ok">Продолжить</button>
+    </div>
+  </form>
+</dialog>
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="true"></div>
+
+<script src="/static/app.js?v=21"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

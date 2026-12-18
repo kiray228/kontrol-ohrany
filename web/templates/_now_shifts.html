@@ -1,48 +1,48 @@
-{% from "_macros.html" import dot, selfie %}
+{% from "_macros.html" import dot, selfie, empty, icon %}
 {% if shifts %}
 <div class="table-wrap">
 <table class="table table-now">
   <thead>
     <tr>
-      <th>Охранник</th>
-      <th>Объект</th>
-      <th>На смене с</th>
-      <th title="Последняя отметка, подтверждённая геолокацией">Последний обход</th>
-      <th title="Сколько точек отмечено с подтверждением геолокацией за последний интервал обхода">Точки</th>
-      <th>Статус</th>
+      <th scope="col">Охранник</th>
+      <th scope="col">Объект</th>
+      <th scope="col">На смене с</th>
+      <th scope="col" title="Последняя отметка, подтверждённая геолокацией">Последний обход</th>
+      <th scope="col" title="Сколько точек отмечено с подтверждением геолокацией за последний интервал обхода">Точки</th>
+      <th scope="col">Статус</th>
     </tr>
   </thead>
   <tbody>
   {% for s in shifts %}
     <tr class="row-{{ s.status }}">
-      <td data-label="Охранник">
+      <td class="cell-title" data-label="Охранник">
         <div class="person">
           {{ selfie(s.start_selfie, "xs") }}
           <div>
             <a href="/guards/{{ s.guard_id }}" class="strong">{{ s.guard_name|wb }}</a>
-            {% if s.guard_phone %}<div class="muted small"><a href="tel:{{ s.guard_phone }}">{{ s.guard_phone }}</a></div>{% endif %}
+            {% if s.guard_phone %}<div class="small"><a href="tel:{{ s.guard_phone }}" class="muted">{{ s.guard_phone }}</a></div>{% endif %}
           </div>
         </div>
       </td>
       <td data-label="Объект"><a href="/objects/{{ s.object_id }}">{{ s.object_name|wb }}</a></td>
       <td data-label="На смене с">
-        {{ s.started_at|short }}
+        <span class="num">{{ s.started_at|short }}</span>
         <div class="muted small">{{ duration(s.started_at) }}</div>
       </td>
       <td data-label="Последний обход">
-        {% if s.last_scan_at %}{{ s.last_scan_at|short }}<div class="muted small">{{ s.last_scan_at|ago }}</div>
+        {% if s.last_scan_at %}<span class="num">{{ s.last_scan_at|short }}</span><div class="muted small">{{ s.last_scan_at|ago }}</div>
         {% else %}<span class="muted">ещё не было</span>{% endif %}
         {% if s.unverified_since %}<div class="small text-warn" title="Нет геолокации или далеко от точки — обход не засчитан. Последняя: {{ s.last_unverified_at|short }}">отмечено без подтверждения: {{ s.unverified_since }}</div>{% endif %}
       </td>
       <td data-label="Точки">
         {% if s.cp_total %}
-        <div class="progress" title="Подтверждено {{ s.cp_done }} из {{ s.cp_total }} за последние {{ s.round_interval_min|minutes }}">
+        <div class="progress" role="img" aria-label="Подтверждено {{ s.cp_done }} из {{ s.cp_total }}" title="Подтверждено {{ s.cp_done }} из {{ s.cp_total }} за последние {{ s.round_interval_min|minutes }}">
           <span style="width: {{ (100 * s.cp_done / s.cp_total)|round|int }}%"></span>
         </div>
-        <span class="small">{{ s.cp_done }}/{{ s.cp_total }}</span>
+        <span class="small num">{{ s.cp_done }}/{{ s.cp_total }}</span>
         {% else %}<span class="muted small">нет точек</span>{% endif %}
       </td>
-      <td data-label="Статус">
+      <td class="cell-wide" data-label="Статус">
         <span class="status status-{{ s.status }}">{{ dot(s.status) }}{{ s.status_text }}</span>
         <div><a class="small" href="/shifts/{{ s.id }}">Карточка смены →</a></div>
       </td>
@@ -52,5 +52,5 @@
 </table>
 </div>
 {% else %}
-<div class="empty">Сейчас никто не на смене.</div>
+{{ empty("Сейчас никто не на смене", "Когда охранник заступит через бота, смена появится здесь.", "shifts") }}
 {% endif %}

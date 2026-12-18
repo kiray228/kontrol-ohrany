@@ -43,8 +43,14 @@ def _read_guard_form(form) -> tuple[dict, dict]:
         errors["full_name"] = "Укажите ФИО"
     if data["role"] not in ROLES:
         errors["role"] = "Неизвестная роль"
-    if data["license_until"] and not to_dt(data["license_until"]):
-        errors["license_until"] = "Дата в формате ГГГГ-ММ-ДД"
+    if data["license_until"]:
+        lic = to_dt(data["license_until"])
+        if not lic:
+            errors["license_until"] = "Дата в формате ГГГГ-ММ-ДД, например 2027-05-31"
+        elif not 2000 <= lic.year <= 2100:
+            errors["license_until"] = "Проверьте год: похоже на опечатку"
+    if data["phone"] and sum(ch.isdigit() for ch in data["phone"]) < 5:
+        errors["phone"] = "Укажите номер полностью, например +7 700 000 00 00"
     if data["object_id"] is not None and not row("SELECT id FROM objects WHERE id = ?", (data["object_id"],)):
         data["object_id"] = None
     return data, errors

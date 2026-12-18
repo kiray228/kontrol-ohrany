@@ -429,6 +429,173 @@ class ReportsTests(WebTestCase):
         self.assertIn("87,5", r.text)
 
 
+def _fake_render_pdf(html: str, out_path: Path) -> Path:
+    """Подмена reports.build.render_pdf: без Chrome, пишет «PDF» с кусочком HTML."""
+    out_path = Path(out_path)
+    out_path.write_bytes(b"%PDF-1.4 fake " + html[:40].encode("utf-8"))
+    return out_path
+
+
+class RatingReportTests(WebTestCase):
+    """Печатный рейтинг охранников: /reports/rating/view и /reports/rating/pdf."""
+
+    def test_rating_view_is_html_document(self):
+        r = self.client.get("/reports/rating/view?date_from=2026-01-01&date_to=2026-12-31")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("<html", r.text.lower())
+        fake = mock.Mock()
+        fake.build_rating_html.return_value = "<!DOCTYPE html><html><body>РЕЙТИНГ-ТЕСТ</body></html>"
+        with mock.patch("web.pages.reports._reports_module", return_value=fake):
+            r = self.client.get("/reports/rating/view?date_from=2026-12-01&date_to=2026-12-18")
+        self.assertIn("РЕЙТИНГ-ТЕСТ", r.text)
+        fake.build_rating_html.assert_called_once_with("2026-12-01", "2026-12-18")
+
+    def test_rating_view_survives_broken_module(self):
+        fake = mock.Mock()
+        fake.build_rating_html.side_effect = ValueError("сломалось")
+        with mock.patch("web.pages.reports._reports_module", return_value=fake):
+            r = self.client.get("/reports/rating/view")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Ошибка построения рейтинга", r.text)
+        with mock.patch("web.pages.reports._reports_module", return_value=mock.Mock(spec=[])):
+            r = self.client.get("/reports/rating/view")  # старая версия reports/ без функции
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("<html", r.text.lower())
+
+    def test_rating_pdf_download(self):
+        with mock.patch("reports.build.render_pdf", side_effect=_fake_render_pdf) as rp:
+            r = self.client.get("/reports/rating/pdf?date_from=2026-12-01&date_to=2026-12-18")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], "application/pdf")
+        self.assertTrue(r.content.startswith(b"%PDF"))
+        cd = r.headers["content-disposition"]
+        self.assertIn('filename="rating_01.12.2026-18.12.2026.pdf"', cd)
+        self.assertIn("filename*=UTF-8''", cd)
+        self.assertEqual(Path(rp.call_args.args[1]).name, "rating.pdf")
+
+    def test_rating_pdf_without_chrome_is_clear_page(self):
+        from reports.pdf import ChromeNotFoundError
+        with mock.patch("reports.build.render_pdf", side_effect=ChromeNotFoundError("chrome.exe не найден")):
+            r = self.client.get("/reports/rating/pdf")
+        self.assertEqual(r.status_code, 500)
+        self.assertIn("<html", r.text[:300])
+        self.assertIn("Google Chrome", r.text)
+        self.assertIn("CHROME_PATH", r.text)
+
+    def test_client_report_pdf_download(self):
+        oid = self.data["objects"][0]
+        with mock.patch("reports.build.render_pdf", side_effect=_fake_render_pdf):
+            r = self.client.get(f"/reports/pdf?object_id={oid}&date_from=2026-12-01&date_to=2026-12-18")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], "application/pdf")
+        self.assertIn(f'filename="report_{oid}_2026-12-01_2026-12-18.pdf"', r.headers["content-disposition"])
+        self.assertEqual(self.client.get("/reports/pdf?object_id=999999").status_code, 404)
+
+    def test_rating_buttons_on_reports_page(self):
+        fake = mock.Mock()
+        fake.guard_rating.return_value = [{"guard_id": self.data["guards"][0], "full_name": "Первый",
+                                           "score": 80, "shifts": 2, "level": "хорошо"}]
+        with mock.patch("web.pages.reports._reports_module", return_value=fake):
+            r = self.client.get("/reports?date_from=2026-12-01&date_to=2026-12-18")
+        self.assertIn('href="/reports/rating/pdf?date_from=2026-12-01&amp;date_to=2026-12-18"', r.text)
+        self.assertIn('href="/reports/rating/view?date_from=2026-12-01&amp;date_to=2026-12-18"', r.text)
+        self.assertIn("Рейтинг (PDF)", r.text)
+        self.assertIn("Открыть рейтинг", r.text)
+        fake.guard_rating.return_value = []  # нечего печатать — кнопок нет
+        with mock.patch("web.pages.reports._reports_module", return_value=fake):
+            r = self.client.get("/reports")
+        self.assertNotIn("Рейтинг (PDF)", r.text)
+
+    def test_rating_routes_require_login(self):
+        anon = TestClient(app, headers=ORIGIN)
+        for path in ("/reports/rating/view", "/reports/rating/pdf", "/reports/pdf?object_id=1"):
+            with self.subTest(path=path):
+                r = anon.get(path, follow_redirects=False)
+                self.assertEqual(r.status_code, 303)
+                self.assertTrue(r.headers["location"].startswith("/login"))
+
+
+
+class DesignUxTests(WebTestCase):
+    """Оформление и удобство: тема, подтверждения, понятные ошибки, мобильная карта."""
+
+    WEB = ROOT / "web"
+
+    def test_theme_switch_and_early_theme_script(self):
+        anon = TestClient(app, headers=ORIGIN)
+        pages = [(anon, "/login")] + [(self.client, p) for p in PAGES]
+        for client, path in pages:
+            with self.subTest(path=path):
+                html = client.get(path).text
+                head = html.split("</head>", 1)[0]
+                self.assertIn("oxrana.theme", head)  # тема ставится до отрисовки — без «вспышки» светлой
+                self.assertIn('data-theme-set="dark"', html)
+                self.assertIn('data-theme-set="auto"', html)
+
+    def test_static_versions_are_consistent(self):
+        """У каждого статического файла во всех шаблонах один и тот же ?v= (иначе браузер держит старый)."""
+        seen: dict[str, set[str]] = {}
+        for tpl in (self.WEB / "templates").glob("*.html"):
+            for name, ver in re.findall(r"/static/([\w./-]+\.(?:css|js))\?v=(\d+)", tpl.read_text(encoding="utf-8")):
+                seen.setdefault(name, set()).add(ver)
+        self.assertIn("app.css", seen)
+        for name, vers in seen.items():
+            self.assertEqual(len(vers), 1, f"{name}: разные версии {vers}")
+        self.assertGreaterEqual(int(next(iter(seen["app.css"]))), 21)
+
+    def test_api_now_has_objects_strip(self):
+        data = self.client.get("/api/now").json()
+        self.assertIn("objects", data["html"])
+        self.assertIn("obj-chip", data["html"]["objects"])
+        self.assertIn('id="now-objects"', self.client.get("/").text)
+
+    def test_incident_status_counts_ignore_status_filter(self):
+        period = "date_from=2000-01-01&date_to=2100-12-31"
+        counts = []
+        for st in ("", "closed", "new"):
+            html = self.client.get(f"/incidents?{period}&status={st}").text
+            counts.append(re.findall(r"(Новое|В работе|Закрыто): <b>(\d+)</b>", html))
+        self.assertEqual(len(counts[0]), 3)
+        self.assertEqual(counts[0], counts[1])
+        self.assertEqual(counts[0], counts[2])
+        html = self.client.get(f"/incidents?{period}&status=closed").text
+        self.assertRegex(html, r'href="/incidents\?date_from=2000-01-01&amp;date_to=2100-12-31"\s+aria-current="true"')
+
+    def test_guard_form_clear_errors(self):
+        r = self.client.post("/guards/new", data={"full_name": "Тест Ошибок", "phone": "12",
+                                                  "license_until": "31.05.2027"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Дата в формате ГГГГ-ММ-ДД", r.text)
+        self.assertIn("Укажите номер полностью", r.text)
+        self.assertIn('aria-invalid="true" aria-describedby="err-license_until"', r.text)
+        self.assertIn('id="err-phone"', r.text)
+        self.assertIsNone(row("SELECT id FROM guards WHERE full_name = 'Тест Ошибок'"))
+        r = self.client.post("/guards/new", data={"full_name": "Тест Ошибок", "license_until": "1027-05-31"})
+        self.assertIn("похоже на опечатку", r.text)
+
+    def test_error_page_shows_code_and_way_back(self):
+        r = self.client.get("/objects/999999")
+        self.assertIn('<div class="error-code" aria-hidden="true">404</div>', r.text)
+        self.assertIn("Объект не найден", r.text)
+        self.assertIn("data-history-back", r.text)
+
+    def test_irreversible_actions_ask_confirmation(self):
+        gid = self.data["guards"][0]
+        html = self.client.get(f"/guards/{gid}").text
+        self.assertIn('data-confirm-title="Деактивировать охранника?"', html)
+        html = self.client.get(f"/objects/{self.data['objects'][0]}").text
+        self.assertIn('data-confirm-title="Выпустить новый код?"', html)
+        self.assertIn('id="confirm-dialog"', html)
+
+    def test_mobile_map_keeps_height_and_print_cut_lines(self):
+        css = (self.WEB / "static" / "app.css").read_text(encoding="utf-8")
+        # flex: 1 в колонке без высоты схлопывал карту «Сейчас» на телефоне в 0 px
+        self.assertIn(".map-now { flex: none; height: 300px;", css)
+        self.assertRegex(css, r":root\[data-theme=\"dark\"\]")
+        pcss = (self.WEB / "static" / "print.css").read_text(encoding="utf-8")
+        # неполный лист 4-на-листе: у последних карточек остаются линии разреза
+        self.assertIn(".layout-4 .qr-card:nth-child(odd):not(:last-child) { border-right: 0; }", pcss)
+
 
 # ======================= регрессии по ревью =======================
 

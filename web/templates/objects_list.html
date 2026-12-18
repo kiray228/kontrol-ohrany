@@ -1,33 +1,49 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge %}
+{% from "_macros.html" import icon, badge, empty %}
 {% block title %}Объекты{% endblock %}
 {% block heading %}Объекты{% endblock %}
-{% block sub %}{{ items|selectattr("active")|list|length }} под договором · точки обхода и QR-коды{% endblock %}
+{% block sub %}{% set active_n = items|selectattr("active")|list|length %}{{ active_n }} {{ plural(active_n, "объект", "объекта", "объектов") }} под охраной · точки обхода и QR-коды{% endblock %}
 {% block actions %}
 <a class="btn btn-primary" href="/objects/new">{{ icon("plus") }}<span>Новый объект</span></a>
 {% endblock %}
 {% block content %}
 {% if not settings.bot_username %}
-<div class="flash flash-warn">Имя бота не задано (<code>BOT_USERNAME</code> в файле <code>.env</code>). QR-коды точек будут вести на заглушку и не откроют бота — заполните перед печатью.</div>
+<div class="flash flash-warn"><div class="flash-text">Имя бота не задано (<code>BOT_USERNAME</code> в файле <code>.env</code>). QR-коды точек будут вести на заглушку и не откроют бота — заполните перед печатью.</div></div>
 {% endif %}
 <section class="card card-flush">
   {% if items %}
+  {% set no_coords = items|selectattr("lat", "none")|list|length %}
+  {% set with_inc = items|selectattr("open_incidents")|list|length %}
+  {% set no_cp = items|selectattr("active")|rejectattr("cp_active")|list|length %}
+  <div class="list-tools" data-list="#objects-table" data-list-empty="#objects-none">
+    <label class="input-icon">{{ icon("search") }}<span class="sr-only">Поиск по объектам</span>
+      <input type="search" data-list-search placeholder="Поиск: название, адрес, клиент, охранник" autocomplete="off"></label>
+    <div class="chips" role="group" aria-label="Быстрый фильтр">
+      <button type="button" class="chip" data-list-filter="guarded" aria-pressed="false"><span class="dot dot-green" aria-hidden="true"></span>Охрана на месте</button>
+      <button type="button" class="chip" data-list-filter="unguarded" aria-pressed="false"><span class="dot dot-grey" aria-hidden="true"></span>Без смены</button>
+      {% if with_inc %}<button type="button" class="chip chip-bad" data-list-filter="incidents" aria-pressed="false">Открытые происшествия: <b>{{ with_inc }}</b></button>{% endif %}
+      {% if no_cp %}<button type="button" class="chip chip-warn" data-list-filter="nocp" aria-pressed="false">Нет точек обхода: <b>{{ no_cp }}</b></button>{% endif %}
+      {% if no_coords %}<button type="button" class="chip chip-warn" data-list-filter="nocoords" aria-pressed="false">Нет координат: <b>{{ no_coords }}</b></button>{% endif %}
+    </div>
+    <span class="list-count" data-list-count aria-live="polite"></span>
+  </div>
   <div class="table-wrap">
-  <table class="table">
+  <table class="table" id="objects-table">
     <thead>
       <tr>
-        <th>Объект</th>
-        <th>Клиент</th>
-        <th>Охрана сейчас</th>
-        <th>Точки обхода</th>
-        <th>Обход</th>
-        <th></th>
+        <th scope="col">Объект</th>
+        <th scope="col">Клиент</th>
+        <th scope="col">Охрана сейчас</th>
+        <th scope="col">Точки обхода</th>
+        <th scope="col">Обход</th>
+        <th scope="col"><span class="sr-only">Действия</span></th>
       </tr>
     </thead>
     <tbody>
     {% for o in items %}
-      <tr class="{{ 'row-inactive' if not o.active }}">
-        <td data-label="Объект">
+      <tr class="{{ 'row-inactive' if not o.active }}" data-row
+          data-tags="{{ 'guarded' if o.on_duty else 'unguarded' }}{{ ' incidents' if o.open_incidents }}{{ ' nocoords' if o.lat is none }}{{ ' nocp' if o.active and not o.cp_active }}{{ ' inactive' if not o.active }}">
+        <td class="cell-title" data-label="Объект">
           <a href="/objects/{{ o.id }}" class="strong">{{ o.name|wb }}</a>
           {% if not o.active %} {{ badge("не охраняется", "off") }}{% endif %}
           <div class="muted small">{{ o.address|wb or "адрес не указан" }}</div>
@@ -36,30 +52,31 @@
           {{ o.client_name|wb or "—" }}
           {% if o.client_contact %}<div class="muted small">{{ o.client_contact|wb }}</div>{% endif %}
         </td>
-        <td data-label="Охрана сейчас">
-          {% if o.on_duty %}<span class="status status-green"><span class="dot dot-green"></span>{{ o.on_duty|wb }}</span>
-          {% else %}<span class="status status-grey"><span class="dot dot-grey"></span>нет смены</span>{% endif %}
-          {% if o.open_incidents %}<div><a class="small text-bad" href="/incidents?object_id={{ o.id }}&status=open">Открытых происшествий: {{ o.open_incidents }}</a></div>{% endif %}
+        <td class="cell-wide" data-label="Охрана сейчас">
+          {% if o.on_duty %}<span class="status status-green"><span class="dot dot-green" aria-hidden="true"></span>{{ o.on_duty|wb }}</span>
+          {% else %}<span class="status status-grey"><span class="dot dot-grey" aria-hidden="true"></span>нет смены</span>{% endif %}
+          {% if o.open_incidents %}<div><a class="small text-bad strong" href="/incidents?object_id={{ o.id }}&status=open">Открытых происшествий: {{ o.open_incidents }}</a></div>{% endif %}
         </td>
         <td data-label="Точки обхода">
-          {{ o.cp_active }}{% if o.cp_total != o.cp_active %} <span class="muted small">(+{{ o.cp_total - o.cp_active }} выкл.)</span>{% endif %}
+          <span class="num">{{ o.cp_active }}</span>{% if o.cp_total != o.cp_active %} <span class="muted small">(+{{ o.cp_total - o.cp_active }} выкл.)</span>{% endif %}
+          {% if o.active and not o.cp_active %}<div class="small text-warn">добавьте точки</div>{% endif %}
           {% if o.lat is none %}<div class="small text-warn">нет координат</div>{% endif %}
         </td>
         <td data-label="Обход">раз в {{ o.round_interval_min|minutes }}<div class="muted small">радиус {{ o.radius_m }} м</div></td>
         <td class="cell-actions">
-          <a class="btn btn-ghost btn-sm" href="/objects/{{ o.id }}">Открыть</a>
-          {% if o.cp_active %}<a class="btn btn-ghost btn-sm" href="/objects/{{ o.id }}/qr" title="Печать QR-кодов">{{ icon("qr") }}</a>{% endif %}
+          <a class="btn btn-sm" href="/objects/{{ o.id }}">Открыть</a>
+          {% if o.cp_active %}<a class="btn btn-ghost btn-sm" href="/objects/{{ o.id }}/qr" title="Печать QR-кодов точек" aria-label="Печать QR-кодов: {{ o.name }}">{{ icon("qr") }}<span class="qr-btn-text">QR</span></a>{% endif %}
         </td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
+  <div class="no-results" id="objects-none" hidden>Ничего не найдено. Измените запрос или сбросьте фильтр.</div>
   {% else %}
-  <div class="empty">
-    <p>Объектов пока нет.</p>
-    <p><a class="btn btn-primary" href="/objects/new">{{ icon("plus") }}<span>Добавить первый объект</span></a></p>
-  </div>
+  {% call empty("Объектов пока нет", "Добавьте первый объект: адрес, точку на карте и интервал обхода. Затем — точки обхода и QR-коды.", "objects") %}
+    <a class="btn btn-primary" href="/objects/new">{{ icon("plus") }}<span>Добавить первый объект</span></a>
+  {% endcall %}
   {% endif %}
 </section>
 {% endblock %}
